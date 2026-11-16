@@ -57,6 +57,8 @@ export const segmentKey = (segment: Segment) =>
 
 export type CompletedSegment =
   | { kind: "message"; item: ThreadItem }
+  /** A user message that joined the turn after it started: a steer. */
+  | { kind: "user"; item: ThreadItem }
   | { kind: "work"; items: ThreadItem[]; collapsed?: boolean };
 
 /**
@@ -84,8 +86,8 @@ const DRAWN_BY_WORK_ITEM: Record<KnownThreadItemType, boolean> = {
   mcpToolCall: true,
   dynamicToolCall: true,
   webSearch: true,
-  // Drawn by `UserMessageBubble.svelte`, and siphoned off before either
-  // segmenter sees it.
+  // Drawn by `UserMessageBubble.svelte`; `splitTurn` takes it out of the work
+  // runs, so neither segmenter sees it.
   userMessage: false,
 };
 
@@ -129,13 +131,23 @@ export function messageParts(item: ThreadItem): UserInputPart[] {
 // into "Worked for Ns" sections, but agent messages, plans and compaction
 // markers stay visible — including preambles sent before tool calls, not just
 // the final answer.
+//
+// `users` is the turn's own prompt: the user messages before anything else is
+// drawn. A user message that arrives later was steered into the running turn,
+// so it stays in the body where the harness took it, between the work before
+// and the work after.
 export function splitTurn(turn: Turn, harness?: string | null) {
   const users: ThreadItem[] = [];
   const body: CompletedSegment[] = [];
   let work: { kind: "work"; items: ThreadItem[] } | null = null;
   for (const item of turn.items) {
     if (item.type === "userMessage") {
-      users.push(item);
+      if (body.length === 0) {
+        users.push(item);
+      } else {
+        work = null;
+        body.push({ kind: "user", item });
+      }
     } else if (
       item.type === "agentMessage" ||
       item.type === "plan" ||
@@ -174,7 +186,7 @@ export function splitTurn(turn: Turn, harness?: string | null) {
 }
 
 export const completedSegmentKey = (segment: CompletedSegment) =>
-  segment.kind === "message" ? segment.item.id : `work-${segment.items[0]?.id}`;
+  segment.kind === "work" ? `work-${segment.items[0]?.id}` : segment.item.id;
 
 // Diffs collapse by default once a turn has touched more than one file,
 // so long threads don't fill up with expanded patches.

@@ -715,6 +715,10 @@
                     effort={turn.reasoningEffort}
                     subagents={session.subagents}
                   />
+                {:else if segment.kind === "user"}
+                  <!-- Steered into the running turn: not editable, since an
+                       edit rewinds the whole turn from its own prompt. -->
+                  <UserMessageBubble item={segment.item} cwd={thread?.cwd || cwd} editable={false} />
                 {:else if segment === liveSegment && !segment.collapsed}
                   {@const liveSegments = turnSegments(segment.items)}
                   {#each liveSegments as liveSeg, liveIndex (segmentKey(liveSeg))}

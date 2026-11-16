@@ -37,8 +37,9 @@
     /** Where this message sits among its edited versions; null when unedited. */
     versions?: MessageVersions | null;
     /** Called with the edited message — the original parts with the text
-     *  replaced; starts a new version of the thread from here. */
-    onSubmitEdit: (parts: UserInputPart[]) => void;
+     *  replaced; starts a new version of the thread from here. Only an
+     *  `editable` bubble calls it. */
+    onSubmitEdit?: (parts: UserInputPart[]) => void;
     /** Open the thread holding another version of this message. */
     onSelectVersion?: (threadId: string) => void;
   } = $props();
@@ -64,7 +65,7 @@
 
   const edit = new InlineEdit(messageText, (text) => {
     const edited = editedParts(parts, text);
-    onSubmitEdit(split.context === null ? edited : withWorktreeContext(edited, split.context));
+    onSubmitEdit?.(split.context === null ? edited : withWorktreeContext(edited, split.context));
   });
 
   function autogrow() {

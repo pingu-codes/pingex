@@ -18,7 +18,7 @@
     workedLabel,
   } from "$lib/thread/turnSegments";
   import WorkItem from "$lib/thread/WorkItem.svelte";
-  import type { ThreadDetail, Turn } from "$lib/types";
+  import type { ThreadDetail, ThreadItem, Turn } from "$lib/types";
 
   // A side question that runs as turns: its own turns, and the approvals,
   // questions and elicitations its thread raises.
@@ -43,6 +43,16 @@
   });
 </script>
 
+{#snippet userBubble(item: ThreadItem)}
+  <div class="flex justify-end">
+    <div class="max-w-[90%] rounded-xl rounded-br-sm bg-primary-500/10 px-3 py-2 text-xs leading-5 whitespace-pre-wrap">
+      {messageParts(item)
+        .map((part) => part.text ?? "")
+        .join("")}
+    </div>
+  </div>
+{/snippet}
+
 <div class="side-transcript space-y-3 text-xs">
   {#each turns as turn (turn.id)}
     {@const parts = splitTurn(turn, thread.harness)}
@@ -50,19 +60,13 @@
     {@const liveSegment = turn.status === "inProgress" ? parts.body.at(-1) : undefined}
     {@const firstWork = parts.body.find((segment) => segment.kind === "work")}
     {#each parts.users as item (item.id)}
-      <div class="flex justify-end">
-        <div
-          class="max-w-[90%] rounded-xl rounded-br-sm bg-primary-500/10 px-3 py-2 text-xs leading-5 whitespace-pre-wrap"
-        >
-          {messageParts(item)
-            .map((part) => part.text ?? "")
-            .join("")}
-        </div>
-      </div>
+      {@render userBubble(item)}
     {/each}
     {#each parts.body as segment (completedSegmentKey(segment))}
       {#if segment.kind === "message"}
         <WorkItem item={segment.item} model={turn.model} effort={turn.reasoningEffort} />
+      {:else if segment.kind === "user"}
+        {@render userBubble(segment.item)}
       {:else if segment === liveSegment && !segment.collapsed}
         {@const liveSegments = turnSegments(segment.items)}
         {#each liveSegments as liveSeg, liveIndex (segmentKey(liveSeg))}

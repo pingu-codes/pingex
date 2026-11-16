@@ -11,6 +11,33 @@ import {
 import type { Turn } from "$lib/types";
 
 describe("splitTurn", () => {
+  const prompt = { type: "userMessage", id: "prompt", content: [{ type: "text", text: "go" }] };
+  const steered = { type: "userMessage", id: "steer", clientId: "c-1", content: [{ type: "text", text: "also" }] };
+  const command = { type: "commandExecution", id: "cmd", status: "completed" };
+  const answer = { type: "agentMessage", id: "answer", text: "done" };
+
+  it("draws a steered message where the turn took it, not with the prompt", () => {
+    const { users, body } = splitTurn({ id: "turn", status: "completed", items: [prompt, command, steered, answer] });
+    expect(users).toEqual([prompt]);
+    expect(body).toEqual([
+      { kind: "work", items: [command] },
+      { kind: "user", item: steered },
+      { kind: "message", item: answer },
+    ]);
+  });
+
+  it("ends a running turn on a steer that just landed", () => {
+    const { body } = splitTurn({ id: "turn", status: "inProgress", items: [prompt, command, steered] });
+    expect(body.map((segment) => segment.kind)).toEqual(["work", "user"]);
+  });
+
+  it("keeps every user message before the first drawn item as the prompt", () => {
+    const context = { type: "userMessage", id: "context", content: [{ type: "text", text: "ctx" }] };
+    const { users, body } = splitTurn({ id: "turn", status: "completed", items: [prompt, context, answer] });
+    expect(users).toEqual([prompt, context]);
+    expect(body).toEqual([{ kind: "message", item: answer }]);
+  });
+
   it("folds completed non-Codex tools while leaving running calls in order", () => {
     const items = [
       { type: "dynamicToolCall", id: "read", status: "completed" },
