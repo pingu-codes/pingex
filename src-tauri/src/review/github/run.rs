@@ -221,9 +221,35 @@ pub(crate) fn redact_gh_error(fallback: &str, output: &CommandOutput) -> String 
         "GitHub CLI is not authenticated — run `gh auth login`".to_string()
     } else if stderr.contains("not found") {
         "That pull request could not be found".to_string()
+    } else if let Some(reason) = api_refusal(&output.stdout) {
+        format!("{fallback}: {reason}")
     } else {
         fallback.to_string()
     }
+}
+
+/// GitHub's own reason for refusing a request, from the response body that
+/// `gh api` prints to stdout ("Can not approve your own pull request").
+/// Stderr is never read here: it can carry what gh was run with.
+fn api_refusal(stdout: &str) -> Option<String> {
+    const MAX_CHARS: usize = 300;
+    let body: Value = serde_json::from_str(stdout.trim()).ok()?;
+    let text = |value: &Value| {
+        let text = value.as_str().or_else(|| value.get("message")?.as_str())?;
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_string())
+    };
+    let details: Vec<String> = body
+        .get("errors")
+        .and_then(Value::as_array)
+        .map(|errors| errors.iter().filter_map(text).collect())
+        .unwrap_or_default();
+    let reason = if details.is_empty() {
+        body.get("message").and_then(text)?
+    } else {
+        details.join("; ")
+    };
+    Some(reason.chars().take(MAX_CHARS).collect())
 }
 
 /// Resolve `owner/name` for the repository in `dir` via `gh repo view`.
@@ -295,5 +321,34 @@ mod tests {
         let redacted = redact_gh_error("Could not submit the review", &output("token ghp_secret"));
         assert_eq!(redacted, "Could not submit the review");
         assert!(!redacted.contains("ghp_secret"));
+    }
+
+    #[test]
+    fn a_refusal_carries_the_reason_github_gave() {
+        let refused = |stdout: &str| CommandOutput {
+            stdout: stdout.to_string(),
+            ..output("gh: Unprocessable Entity (HTTP 422)")
+        };
+        assert_eq!(
+            redact_gh_error(
+                "Could not submit the review",
+                &refused(
+                    r#"{"message":"Unprocessable Entity","errors":["Can not approve your own pull request"]}"#
+                )
+            ),
+            "Could not submit the review: Can not approve your own pull request"
+        );
+        assert_eq!(
+            redact_gh_error(
+                "fallback",
+                &refused(r#"{"message":"Validation Failed","errors":[{"code":"custom","message":"Line must be part of the diff"}]}"#)
+            ),
+            "fallback: Line must be part of the diff"
+        );
+        assert_eq!(
+            redact_gh_error("fallback", &refused(r#"{"message":"Validation Failed"}"#)),
+            "fallback: Validation Failed"
+        );
+        assert_eq!(redact_gh_error("fallback", &refused("not json")), "fallback");
     }
 }
