@@ -9,7 +9,16 @@
 // the same repositories and PRs, but don't test against it. A test seeds the
 // desk with what it needs (`seedPreviewDesk` and `./factories`).
 
-import type { AgentReview, FolderFacts, GitHubPerson, GitHubRepo, InboxPr, PrDetail, Repository } from "$lib/types";
+import type {
+  AgentReview,
+  FolderFacts,
+  GitHubPerson,
+  GitHubRepo,
+  InboxPr,
+  PrDetail,
+  PrFile,
+  Repository,
+} from "$lib/types";
 import type { DeskSeed, RepositorySeed } from "./desk";
 import { agentReview, clonedRepository, inboxPr, prDetail, reviewThread, sha, withAnchors } from "./factories";
 import { previewInbox, previewPrDetail } from "./fixtures";
@@ -138,9 +147,34 @@ function sampleDetail(pr: InboxPr): PrDetail {
   return detail;
 }
 
+/** The sample files with one line too long for the diff pane, between the
+ *  threads on lines 4 and 6, so the review page scrolls it sideways. */
+function withLongLine(files: PrFile[]): PrFile[] {
+  return files.map((file) =>
+    file.path !== "src/lib/loader.ts"
+      ? file
+      : {
+          ...file,
+          hunks: file.hunks.map((hunk) => ({
+            ...hunk,
+            lines: hunk.lines.map((line) =>
+              line.newLine === 5
+                ? {
+                    ...line,
+                    content: `${line.content} // The loader runs before the config is read, so there is no logger yet: fail loudly and let the app-server bridge show the message in the thread instead of retrying silently.`,
+                  }
+                : line,
+            ),
+          })),
+        },
+  );
+}
+
 function threadedDetail(pr: InboxPr): PrDetail {
+  const sample = sampleDetail(pr);
   return withAnchors({
-    ...sampleDetail(pr),
+    ...sample,
+    files: withLongLine(sample.files),
     body: "The app-server sometimes answers `initialize` late on a cold start. Retry the handshake three times with backoff.",
     comments: [
       ...reviewThread(

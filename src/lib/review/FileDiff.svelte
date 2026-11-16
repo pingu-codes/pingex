@@ -289,35 +289,41 @@
 
   {#if open}
     <!-- Rows mount in chunks near the viewport (`DiffChunk`), so long PRs
-         scroll smoothly and keep a few screens of rows in the DOM. -->
+         scroll smoothly and keep a few screens of rows in the DOM. A long
+         line scrolls this body sideways, never the card or the page: rows
+         widen to the longest line (`w-max`) so their tints span it, and
+         cards under a line (`diff-inset`) and the + stay in view. -->
     <div
-      class="relative overflow-x-auto border-t border-surface-200-800"
+      class="diff-scroll relative overflow-x-auto border-t border-surface-200-800"
       role="presentation"
       onpointerover={pointerOver}
       onpointerleave={() => (hovered = null)}
     >
-      {#if canComment && hovered}
-        {@const at = hovered}
-        <button
-          type="button"
-          tabindex="-1"
-          class="absolute left-1 z-[1] grid size-4 place-items-center rounded preset-filled-primary-500"
-          style:top="{at.top + 2}px"
-          aria-label="Comment on {lineLabel(at.side, at.line)}"
-          onclick={() => {
-            onSelectLine(at.side, at.line, false);
-            onCompose("comment");
-          }}
-        >
-          <Plus size={11} aria-hidden="true" />
-        </button>
-      {/if}
+      <!-- Holds the hover +, pinned to the left edge as the rows scroll sideways. -->
+      <div class="sticky left-0 z-[1] h-0">
+        {#if canComment && hovered}
+          {@const at = hovered}
+          <button
+            type="button"
+            tabindex="-1"
+            class="absolute left-1 grid size-4 place-items-center rounded preset-filled-primary-500"
+            style:top="{at.top + 2}px"
+            aria-label="Comment on {lineLabel(at.side, at.line)}"
+            onclick={() => {
+              onSelectLine(at.side, at.line, false);
+              onCompose("comment");
+            }}
+          >
+            <Plus size={11} aria-hidden="true" />
+          </button>
+        {/if}
+      </div>
       {#if file.patchTruncated}
         <div class="p-4 text-center text-xs text-surface-500">No text diff for this file (binary, or too large).</div>
       {/if}
       <!-- One stable wrapper: WebKit jumps the scroll when a node near the
            viewport is replaced, but not when what is inside one changes. -->
-      <div>
+      <div class="w-max min-w-full">
         {#if rowsReady}
           {#each chunks as chunk (chunk.key)}
             <DiffChunk rows={chunk.rows.length} columns={chunk.columns} eager={eagerChunks.has(chunk.key)}>
@@ -331,7 +337,7 @@
         {/if}
       </div>
       {#if outside.length > 0}
-        <div class="eyebrow px-3 pt-2">Outside the diff</div>
+        <div class="eyebrow sticky left-0 px-3 pt-2">Outside the diff</div>
         {#each outside as found (found.key)}
           {@render thread?.(found)}
         {/each}
@@ -369,7 +375,7 @@
     </div>
 
     {#if mine && !composing && mine.side === row.side && mine.end === row.number}
-      <div class="relative h-0">
+      <div class="diff-pinned z-10 h-0">
         <div
           role="toolbar"
           aria-label={rangeLabel(mine)}

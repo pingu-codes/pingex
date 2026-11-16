@@ -151,7 +151,8 @@
         <span class="placeholder h-4 w-48 animate-pulse rounded"></span>
       {/if}
     </div>
-    <div class="ml-auto flex shrink-0 items-center gap-2">
+    <!-- Wraps within itself in a narrow pane rather than widen the page. -->
+    <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
       {@render actions()}
       <button
         type="button"

@@ -51,9 +51,9 @@
     {:else if contents.text == null}
       <p class="empty-state">This file is binary.</p>
     {:else}
-      <div class="max-h-[60vh] overflow-auto rounded-md border border-surface-200-800">
-        <CodeView text={contents.text} language={languageForPath(path)} />
-      </div>
+      <!-- CodeView scrolls both ways itself: a scroller around it would hide
+           its sideways scrollbar below the fold. -->
+      <CodeView text={contents.text} language={languageForPath(path)} />
       {#if contents.truncated}
         <p class="text-surface-500">Only the start of this file is shown.</p>
       {/if}

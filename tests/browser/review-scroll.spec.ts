@@ -238,3 +238,33 @@ test("? shows the shortcuts once the topbar has gone, and Escape stays where the
   await expect(shortcuts).toBeHidden();
   expect(await pane.evaluate((element) => element.scrollTop)).toBe(3000);
 });
+
+test("a long line scrolls its file sideways, and the threads stay in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 760 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Pull requests" }).first().click();
+  await page.getByText("Retry the app-server handshake").first().click();
+  const file = page.locator('[data-file="src/lib/loader.ts"]');
+  const body = file.locator(":scope > .overflow-x-auto");
+  const thread = page.getByRole("group", { name: "Thread on src/lib/loader.ts:4" }).first();
+  await expect(thread).toBeVisible();
+
+  // The page and the file card keep their width; the file's body scrolls.
+  const page_ = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(page_[0]).toBe(page_[1]);
+  const { scrollWidth, clientWidth } = await body.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(scrollWidth).toBeGreaterThan(clientWidth + 200);
+  expect((await file.boundingBox())!.width).toBeLessThanOrEqual((await body.boundingBox())!.width + 2);
+
+  await body.evaluate((element) => (element.scrollLeft = element.scrollWidth));
+  const pane = (await body.boundingBox())!;
+  const card = (await thread.boundingBox())!;
+  expect(card.x).toBeGreaterThanOrEqual(pane.x);
+  expect(card.x + card.width).toBeLessThanOrEqual(pane.x + pane.width);
+  // Every row's tint reaches the end of the longest line.
+  const added = await file.locator(".ln-add").first().boundingBox();
+  expect(added!.x + added!.width).toBeGreaterThanOrEqual(pane.x + pane.width - 1);
+});

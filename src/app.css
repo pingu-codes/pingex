@@ -129,9 +129,12 @@ button {
 
 /* One diff line on the review page: old number, new number, marker, code.
    `ln-add` / `ln-del` tint added and removed lines; `ln-sel` marks a
-   selected range. */
+   selected range. Rows sit in a `w-max min-w-full` wrapper, so each is as
+   wide as the longest line and its tint spans it. The code column is only
+   as wide as its own text: as wide as the row, every Cmd+F repaint covered
+   the whole width and scrolling with find open dropped frames in WebKit. */
 @utility ln {
-  @apply grid grid-cols-[44px_44px_16px_minmax(0,1fr)] font-mono text-xs leading-5 whitespace-pre;
+  @apply grid grid-cols-[44px_44px_16px_max-content] font-mono text-xs leading-5 whitespace-pre;
   & > :nth-child(-n + 2) {
     @apply pr-2 text-right text-surface-500 select-none;
   }
@@ -146,11 +149,29 @@ button {
   @apply bg-primary-500/22;
 }
 
+/* A file's diff body (review and Changes pages): a long line scrolls it
+   sideways, never the card or the page. It is the query container that
+   `diff-inset` and `diff-pinned` size against, so `100cqw` is the visible
+   width, not the rows'. */
+@utility diff-scroll {
+  container-type: inline-size;
+}
+
+/* Something in a diff body that stays in view as the rows scroll sideways:
+   pinned to its left edge, as wide as the visible pane. */
+@utility diff-pinned {
+  @apply sticky left-0 w-[100cqw];
+}
+
 /* A card set inside a diff under a line (thread, composer, Finding),
    aligned with the code column: past the two line numbers and the marker
-   (44 + 44 + 16px). */
+   (44 + 44 + 16px). In a diff body it stays in view as the rows scroll
+   sideways. */
 @utility diff-inset {
   @apply my-2 mr-3 ml-[104px];
+  .diff-scroll & {
+    @apply sticky left-[104px] mr-0 w-[calc(100cqw-116px)];
+  }
 }
 
 /* A changed file's header row on the review page. */

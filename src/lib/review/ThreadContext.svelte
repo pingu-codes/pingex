@@ -25,25 +25,28 @@
   </div>
   {#if rows}
     <div class="overflow-x-auto" role="figure" aria-label="Lines {threadLocation(thread)}">
-      {#each rows as row (row.key)}
-        <div
-          class="ln {row.line.kind === "add" ? "ln-add" : row.line.kind === "del" ? "ln-del" : ""} {row.commented
-            ? "shadow-[inset_2px_0_0_var(--color-primary-500)]"
-            : ""}"
-          data-commented={row.commented}
-        >
-          <span>{row.line.oldLine ?? ""}</span>
-          <span>{row.line.newLine ?? ""}</span>
-          <span>{row.line.kind === "add" ? "+" : row.line.kind === "del" ? "−" : ""}</span>
-          <span
-            >{#if row.html !== null}
-              {@html row.html}
-            {:else}
-              {row.line.content}
-            {/if}</span
+      <!-- As wide as the longest line, so every row's tint spans it. -->
+      <div class="w-max min-w-full">
+        {#each rows as row (row.key)}
+          <div
+            class="ln {row.line.kind === "add" ? "ln-add" : row.line.kind === "del" ? "ln-del" : ""} {row.commented
+              ? "shadow-[inset_2px_0_0_var(--color-primary-500)]"
+              : ""}"
+            data-commented={row.commented}
           >
-        </div>
-      {/each}
+            <span>{row.line.oldLine ?? ""}</span>
+            <span>{row.line.newLine ?? ""}</span>
+            <span>{row.line.kind === "add" ? "+" : row.line.kind === "del" ? "−" : ""}</span>
+            <span
+              >{#if row.html !== null}
+                {@html row.html}
+              {:else}
+                {row.line.content}
+              {/if}</span
+            >
+          </div>
+        {/each}
+      </div>
     </div>
   {/if}
 </div>
