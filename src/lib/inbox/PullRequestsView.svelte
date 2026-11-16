@@ -56,12 +56,13 @@
   import CompareCommitsDialog from "$lib/review/CompareCommitsDialog.svelte";
   import { isCheckingOut, isUpdating } from "$lib/review/checkingOut.svelte";
   import { hasNewCommits } from "$lib/review/checkoutSync";
+  import { mergeConfirm, mergeEntries, mergeMethod } from "$lib/review/prActions";
   import { CHECK_OUT_FIRST, update, updateTarget } from "$lib/review/prOnDisk";
   import { commands } from "$lib/services/homeRouting";
-  import { query } from "$lib/services/queryCache.svelte";
+  import { fetchQuery, query } from "$lib/services/queryCache.svelte";
   import { driftLabel, myBaseInputs, stackInputFor } from "$lib/stack/stack";
   import { toastError, toastFailure } from "$lib/toaster";
-  import type { InboxPr, PrBaseInput, PrCheckout } from "$lib/types";
+  import type { InboxPr, MergeMethod, PrBaseInput, PrCheckout } from "$lib/types";
   import { relativeTime } from "$lib/utils/format";
   import { basename } from "$lib/utils/path";
   import { readFlag, writeFlag } from "$lib/utils/storedFlag";
@@ -172,6 +173,9 @@
   const checkoutQuery = query("reviewPrCheckouts", () => (inbox ? [repoPath] : null));
   const checkouts = $derived(new Map((checkoutQuery.value ?? []).map((checkout) => [checkout.number, checkout])));
   const checkoutsKnown = $derived(checkoutQuery.value !== undefined);
+  // The merge methods the repository allows, the same list as the PR page's.
+  const mergeQuery = query("reviewMergeOptions", () => (inbox ? [repoPath] : null));
+  const merges = $derived(mergeQuery.value ? mergeEntries(mergeQuery.value) : null);
   /** Where PR `number` is checked out, `null` when it isn't, `undefined` until read. */
   const checkoutOfPr = (number: number): PrCheckout | null | undefined =>
     checkoutsKnown ? (checkouts.get(number) ?? null) : undefined;
@@ -331,6 +335,24 @@
     }
   }
 
+  /** Merge `pr` with `method`, or the repository's default, after asking
+   *  as the PR page does. */
+  async function merge(pr: InboxPr, method: MergeMethod | null) {
+    const chosen =
+      method ??
+      (await fetchQuery("reviewMergeOptions", repoPath)
+        .then((options) => mergeEntries(options)[0]?.method ?? null)
+        .catch(() => null));
+    if (!chosen) {
+      toastError(`#${pr.number} can't merge here: the repository allows no merge method`);
+      return;
+    }
+    const { title, body, confirmLabel, tone } = mergeConfirm(pr, chosen);
+    await confirmThen(pr, "merge", { title, body, confirmLabel, tone }, () =>
+      commands.reviewMerge(repoPath, pr.number, { method: chosen, headSha: pr.headSha }),
+    );
+  }
+
   /** The actions that run in the PR's worktree. */
   const IN_WORKTREE = new Set(["newThread", "agentReview", "fixCi", "primary:fixCi", "primary:agentReview"]);
 
@@ -341,6 +363,8 @@
       toastError(`${CHECK_OUT_FIRST}: #${pr.number} isn't checked out`);
       return;
     }
+    const method = mergeMethod(id);
+    if (method) return void merge(pr, method);
     switch (id) {
       case "checkOut":
       case "primary:checkOut":
@@ -368,17 +392,7 @@
       case "fixCi":
         return handlers.fixCi(repoPath, pr);
       case "primary:merge":
-        return void confirmThen(
-          pr,
-          "merge",
-          {
-            title: "Merge pull request",
-            body: "Squash and merge this pull request into its base.",
-            confirmLabel: "Merge",
-            tone: "warning",
-          },
-          () => commands.reviewMerge(repoPath, pr.number, { method: "squash", headSha: pr.headSha }),
-        );
+        return void merge(pr, merges?.[0]?.method ?? null);
       case "close":
         return void confirmThen(
           pr,
@@ -443,6 +457,8 @@
       checkingOut: prCheckingOut(row.pr.number),
       updating: updating(checkout),
       closing: writing.has(`close:${row.pr.number}`),
+      merge: row.triage.mine ? merges : null,
+      merging: writing.has(`merge:${row.pr.number}`),
     })}
     ciEntries={ciMenu(!!checkout)}
     stack={group

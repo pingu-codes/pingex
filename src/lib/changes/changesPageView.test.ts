@@ -1,12 +1,11 @@
 import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetPlaces, place } from "$lib/app/places";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { place } from "$lib/app/places";
 import ChangesPage from "$lib/changes/ChangesPage.svelte";
 import type { ChangeNote } from "$lib/changes/notes";
 import DialogHost from "$lib/components/DialogHost.svelte";
 import { previewCommands } from "$lib/services/preview/commands";
-import { resetQueryCache } from "$lib/services/queryCache.svelte";
 
 // The preview's thread works in a Stack worktree of `api`, opening on its
 // uncommitted changes, and on a git branch of `web`.
@@ -50,11 +49,6 @@ function setup(notes: ChangeNote[] = []) {
   });
   return userEvent.setup();
 }
-
-beforeEach(() => {
-  forgetPlaces();
-  resetQueryCache();
-});
 
 afterEach(() => vi.restoreAllMocks());
 

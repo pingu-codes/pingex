@@ -32,7 +32,7 @@
   import FileRail from "$lib/review/FileRail.svelte";
   import FindBar from "$lib/review/FindBar.svelte";
   import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
-  import { mergeMethod } from "$lib/review/prActions";
+  import { PrManagement } from "$lib/review/prManagement.svelte";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import { PrUnderReview } from "$lib/review/prUnderReview.svelte";
   import ReviewHeader from "$lib/review/ReviewHeader.svelte";
@@ -64,7 +64,6 @@
   import YourReview from "$lib/review/YourReview.svelte";
   import { commands } from "$lib/services/homeRouting";
   import { prefetch, query } from "$lib/services/queryCache.svelte";
-  import BranchNameDialog from "$lib/stack/BranchNameDialog.svelte";
   import { baseInput, driftLabel } from "$lib/stack/stack";
   import type {
     CheckLog,
@@ -148,6 +147,8 @@
   // svelte-ignore state_referenced_locally -- the page is keyed by PR.
   const review = new PrUnderReview({ repoDir, number, pending, viewer: () => viewer });
   const { viewed } = review.files;
+  // svelte-ignore state_referenced_locally -- likewise.
+  const manage = new PrManagement({ review, checkoutHint: () => checkoutHint, people: () => people });
   const detail = $derived(review.detail);
   // How far GitHub's head is behind GitHub's base tip, for the header badge.
   const behindQuery = query("reviewPrsBehind", () =>
@@ -488,41 +489,6 @@
 
   // --- the PR itself -------------------------------------------------------
 
-  async function onPrMenu(id: string) {
-    if (!detail) return;
-    const at = detail;
-    const method = mergeMethod(id);
-    if (method) {
-      const confirmed = await openDialog(ConfirmDialog, {
-        title: `Merge #${number}?`,
-        body: `Merges ${at.summary.headRef} into ${at.summary.baseRef} on GitHub, at the head you are reading.`,
-        confirmLabel: "Merge",
-        tone: "warning" as const,
-      });
-      if (confirmed) {
-        await review.write(() => commands.reviewMerge(repoDir, number, { method, headSha: at.headSha }));
-      }
-    } else if (id === "ready") {
-      await review.write(() => commands.reviewMarkReady(repoDir, number));
-    } else if (id === "retarget") {
-      const base = await openDialog(BranchNameDialog, {
-        title: `Retarget #${number}`,
-        subtitle: `Now into ${at.summary.baseRef}`,
-        initial: at.summary.baseRef,
-        label: "New base git branch",
-        confirmLabel: "Retarget",
-      });
-      if (base) await review.write(() => commands.reviewRetarget(repoDir, number, base));
-    } else if (id === "close") {
-      const confirmed = await openDialog(ConfirmDialog, {
-        title: `Close #${number}?`,
-        body: "The pull request closes without merging. It can be reopened on GitHub.",
-        confirmLabel: "Close pull request",
-      });
-      if (confirmed) await review.write(() => commands.reviewClose(repoDir, number));
-    }
-  }
-
   /** Put the sticky failure away once read. */
   function dismissFailure() {
     review.dismissError();
@@ -659,7 +625,8 @@
       {number}
       {people}
       {drift}
-      {onPrMenu}
+      prMenu={manage.entries}
+      onPrMenu={(id) => void manage.run(id)}
       {tab}
       tabs={TABS}
       onTabChange={(value) => {

@@ -304,9 +304,14 @@ export type BadgeTone = "success" | "warning" | "error" | "primary" | "surface";
 
 export type Badge = { label: string; tone: BadgeTone };
 
-export function reviewBadge(pr: InboxPr): Badge | null {
+export function reviewBadge(pr: Pick<InboxPr, "isDraft" | "reviewDecision">): Badge | null {
   if (pr.isDraft) return { label: "Draft", tone: "surface" };
-  switch (pr.reviewDecision) {
+  return decisionBadge(pr.reviewDecision);
+}
+
+/** GitHub's review decision as a badge: Approved, Changes requested, Review pending. */
+export function decisionBadge(decision: string | null): Badge | null {
+  switch (decision) {
     case "APPROVED":
       return { label: "Approved", tone: "success" };
     case "CHANGES_REQUESTED":
@@ -338,7 +343,7 @@ export type Reviewer = { login: string; role: string; tone: BadgeTone; pending: 
 
 /** People on the PR: who reviewed, then who is asked to. Asked again after
  *  reviewing, their old review no longer counts. */
-export function reviewers(pr: InboxPr): Reviewer[] {
+export function reviewers(pr: Pick<InboxPr, "reviews" | "reviewRequests">): Reviewer[] {
   const logins = [...new Set([...pr.reviews.map((review) => review.author), ...pr.reviewRequests])];
   return logins.map((login): Reviewer => {
     const state = pr.reviewRequests.includes(login)
@@ -355,6 +360,22 @@ export function reviewers(pr: InboxPr): Reviewer[] {
         return { login, role: "Reviewed", tone: "surface", pending: false };
     }
   });
+}
+
+/** Each reviewer's latest review, as the inbox has them: the last that
+ *  approved, requested changes or was dismissed, else the last comment. The
+ *  PR's author, replying in a thread, is no reviewer. */
+export function latestReviews(
+  reviews: readonly { author: string; state: string }[],
+  author: string,
+): { author: string; state: string }[] {
+  const byAuthor = new Map<string, { author: string; state: string }>();
+  for (const review of reviews) {
+    if (review.author === author) continue;
+    const kept = byAuthor.get(review.author);
+    if (review.state !== "COMMENTED" || !kept || kept.state === "COMMENTED") byAuthor.set(review.author, review);
+  }
+  return [...byAuthor.values()].map(({ author: login, state }) => ({ author: login, state }));
 }
 
 /** What hovering someone's avatar says: "Approved: Mira Kovac (mira-k)". */

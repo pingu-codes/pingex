@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DialogHost from "$lib/components/DialogHost.svelte";
 import type { InboxHandlers } from "$lib/inbox/handlers";
 import { SCENARIO_DIR, seedInboxScenario } from "$lib/inbox/inboxScenario";
@@ -480,6 +480,8 @@ describe("coming back to the inbox", () => {
 });
 
 describe("the inbox's own actions", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("says when a sync fails, and tries again from there", async () => {
     vi.mocked(commands.reviewInbox).mockRejectedValueOnce(new Error("gh: not logged in"));
     const { user } = setup();
@@ -506,12 +508,32 @@ describe("the inbox's own actions", () => {
     fireEvent.click(button);
     const dialogs = await screen.findAllByRole("dialog");
     expect(dialogs).toHaveLength(1);
-    await user.click(within(dialogs[0]).getByRole("button", { name: "Merge" }));
+    // The PR page's words, with the repository's default method.
+    expect(within(dialogs[0]).getByText("Merge #412?")).toBeInTheDocument();
+    await user.click(within(dialogs[0]).getByRole("button", { name: "Create a merge commit" }));
 
     await waitFor(() => expect(within(row(412)).getByRole("button", { name: "Merging…" })).toBeDisabled());
     expect(merge).toHaveBeenCalledOnce();
-    expect(merge).toHaveBeenCalledWith(MAIN, 412, expect.objectContaining({ method: "squash" }));
+    expect(merge).toHaveBeenCalledWith(MAIN, 412, expect.objectContaining({ method: "merge" }));
     finish();
     await waitFor(() => expect(within(row(412)).getByRole("button", { name: "Merge" })).toBeEnabled());
+  });
+
+  it("merges with a method the repository allows, as the PR page offers them", async () => {
+    vi.spyOn(previewCommands, "reviewMergeOptions").mockResolvedValue({
+      mergeCommit: false,
+      squash: true,
+      rebase: false,
+      defaultMethod: "merge",
+    });
+    const merge = vi.spyOn(previewCommands, "reviewMerge");
+    render(DialogHost);
+    const { user } = setup();
+    await loaded();
+
+    await user.click(within(row(412)).getByRole("button", { name: "Merge" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Squash and merge" }));
+    await waitFor(() => expect(merge).toHaveBeenCalledWith(MAIN, 412, expect.objectContaining({ method: "squash" })));
   });
 });

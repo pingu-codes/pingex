@@ -35,6 +35,7 @@
     stateTone,
   } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import ReviewerAvatars from "$lib/inbox/ReviewerAvatars.svelte";
   import { ACTION_LABELS } from "$lib/review/actions";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import WorktreeBadge from "$lib/review/WorktreeBadge.svelte";
@@ -291,17 +292,7 @@
             </span>
           {/if}
           {#if reviewing.length > 0}
-            <span class="inline-flex" role="group" aria-label="Reviewers">
-              {#each reviewing as reviewer, index (reviewer.login)}
-                <LoginAvatar
-                  login={reviewer.login}
-                  person={people.get(reviewer.login)}
-                  role={reviewer.role}
-                  avatarClass="border-2 {reviewer.pending ? "border-dashed" : ""} {RING_CLASS[reviewer.tone]}"
-                  class={index > 0 ? "-ml-1" : ""}
-                />
-              {/each}
-            </span>
+            <ReviewerAvatars reviewers={reviewing} {people} />
           {:else if triage.mine}
             <span class="text-surface-500">No reviews</span>
           {/if}

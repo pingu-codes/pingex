@@ -5,6 +5,7 @@
 import type { MenuEntry } from "$lib/components/actionMenu";
 import { ACTION_LABELS } from "$lib/review/actions";
 import { behindLabel, canUpdate, hasNewCommits, updateHint } from "$lib/review/checkoutSync";
+import type { MergeEntry } from "$lib/review/prActions";
 import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
 import type { InboxPr, PrCheckout } from "$lib/types";
 import { basename } from "$lib/utils/path";
@@ -12,7 +13,8 @@ import { basename } from "$lib/utils/path";
 /** A PR row's menu. `checkout` is where the PR is checked out, `null` when it
  *  isn't, and `undefined` until read; what needs the worktree waits for it.
  *  `checkingOut` locks Check out while one runs, `updating` Update, and
- *  `closing` Close while the PR closes. */
+ *  `closing` Close while the PR closes. `merge` offers Merge with the methods
+ *  the repository allows (the PR page's list), locked by `merging`. */
 export function prMenu(
   pr: InboxPr,
   context: {
@@ -20,9 +22,11 @@ export function prMenu(
     checkingOut?: boolean;
     updating?: boolean;
     closing?: boolean;
+    merge?: MergeEntry[] | null;
+    merging?: boolean;
   },
 ): MenuEntry[] {
-  const { checkout, checkingOut = false, updating = false, closing = false } = context;
+  const { checkout, checkingOut = false, updating = false, closing = false, merge = null, merging = false } = context;
   const needsCheckout = checkout ? undefined : CHECK_OUT_FIRST;
   return [
     { id: "open", label: "Open", shortcut: "Enter" },
@@ -48,9 +52,24 @@ export function prMenu(
     { id: "seen", label: ACTION_LABELS.markSeen, shortcut: "E" },
     { id: "mute", label: "Mute until new commits" },
     { kind: "separator" },
+    ...mergeEntry(pr, merge, merging),
     closing
       ? { id: "close", label: "Closing…", disabled: true }
       : { id: "close", label: `${ACTION_LABELS.closePr}…`, danger: true },
+  ];
+}
+
+/** Merge, with the repository's methods, on a PR that isn't a draft. */
+function mergeEntry(pr: InboxPr, merge: MergeEntry[] | null, merging: boolean): MenuEntry[] {
+  if (merging) return [{ id: "merge", label: "Merging…", disabled: true }];
+  if (pr.isDraft || !merge || merge.length === 0) return [];
+  return [
+    {
+      kind: "submenu",
+      id: "merge",
+      label: ACTION_LABELS.merge,
+      entries: merge.map(({ id, label }) => ({ id, label })),
+    },
   ];
 }
 

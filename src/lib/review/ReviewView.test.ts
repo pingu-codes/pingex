@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/sve
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import DialogHost from "$lib/components/DialogHost.svelte";
+import { UPDATE_SETTLE } from "$lib/review/prManagement.svelte";
 import ReviewView from "$lib/review/ReviewView.svelte";
 import { commands } from "$lib/services/homeRouting";
 import { previewCommands } from "$lib/services/preview/commands";
@@ -145,5 +146,93 @@ describe("ReviewView", () => {
     finish();
     await waitFor(() => expect(screen.getByRole("button", { name: "Push to PR" })).toBeEnabled());
     push.mockRestore();
+  });
+});
+
+describe("the PR menu", () => {
+  const pr = inboxPr({ number: 128, title: "Add pull-request review view", author: "jo-r" });
+  const seed = (fields: { checkedOut?: boolean; behind?: number; closed?: boolean } = {}) =>
+    seedPreviewDesk({
+      repositories: [
+        deskRepository("me/repo", {
+          repository: { path: "/repo" },
+          prs: fields.closed ? [] : [pr],
+          closed: fields.closed ? [pr] : [],
+          checkouts: fields.checkedOut ? [prCheckout(128, { path: "/wt/pr-128" })] : [],
+          behind: fields.behind ? { 128: fields.behind } : {},
+        }),
+      ],
+    });
+
+  async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole("heading", { name: "Add pull-request review view" });
+    const button = screen.getByRole("button", { name: "Pull request actions" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    return screen.findByRole("menu", { name: "Pull request 128" });
+  }
+
+  function setup() {
+    render(DialogHost);
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
+    return userEvent.setup();
+  }
+
+  it("merges with a method the repository allows, then shows the PR merged with only its edit left", async () => {
+    seed();
+    const user = setup();
+    const menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Merge" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Squash and merge" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Merge #128?")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Squash and merge" }));
+
+    expect(await screen.findByText("Merged")).toBeInTheDocument();
+    const after = await openMenu(user);
+    expect(
+      within(after)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(["Edit title and description…"]);
+  });
+
+  it("updates a lone PR's branch from its base, saying so while GitHub works", async () => {
+    seed({ behind: 3 });
+    UPDATE_SETTLE.ms = 0;
+    const update = vi.spyOn(previewCommands, "reviewUpdateBranch");
+    const user = setup();
+    const menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Update branch from main" }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith("/repo", 128, pr.headSha));
+    update.mockRestore();
+    UPDATE_SETTLE.ms = 4000;
+  });
+
+  it("reopens a closed PR", async () => {
+    seed({ closed: true });
+    const user = setup();
+    expect(await screen.findByText("Closed")).toBeInTheDocument();
+    const menu = await openMenu(user);
+    expect(within(menu).queryByRole("menuitem", { name: /Close pull request/ })).toBeNull();
+    await user.click(within(menu).getByRole("menuitem", { name: "Reopen pull request" }));
+
+    await waitFor(() => expect(screen.queryByText("Closed")).toBeNull());
+  });
+
+  it("starts an agent review from the Start review dialog, once the PR is checked out", async () => {
+    seed();
+    const user = setup();
+    let menu = await openMenu(user);
+    expect(within(menu).getByRole("menuitem", { name: "Start agent review" })).toHaveAttribute("data-disabled");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Check out" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run locally" })).toBeEnabled());
+
+    menu = await openMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Start agent review" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Review #128")).toBeInTheDocument();
   });
 });

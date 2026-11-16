@@ -1,5 +1,6 @@
 <!--
-  The review page's topbar: where the PR is and what it is, the PR's actions,
+  The review page's topbar: where the PR is and what it is (draft, merged or
+  closed, GitHub's review decision and who is reviewing), the PR's actions,
   the tabs, and on the Files tab how the files show. `actions` goes first among
   the actions. It scrolls away with the page, which measures it through `height`.
 -->
@@ -8,11 +9,14 @@
   import { Popover, Portal } from "@skeletonlabs/skeleton-svelte";
   import type { Snippet } from "svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
+  import type { MenuEntry } from "$lib/components/actionMenu";
   import Segmented, { type SegmentedOption } from "$lib/components/Segmented.svelte";
-  import type { People } from "$lib/inbox/inbox";
+  import { TONE_CLASS } from "$lib/inbox/badges";
+  import { decisionBadge, latestReviews, type People, reviewers } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import ReviewerAvatars from "$lib/inbox/ReviewerAvatars.svelte";
   import { REVIEW_SHORTCUTS } from "$lib/review/diffReading.svelte";
-  import { prMenuEntries } from "$lib/review/prActions";
+  import { prState } from "$lib/review/prActions";
   import type { ReviewFilter, ReviewTab } from "$lib/review/reviewPage";
   import { commands } from "$lib/services/homeRouting";
   import type { PrDetail } from "$lib/types";
@@ -30,6 +34,7 @@
     people,
     drift,
     actions,
+    prMenu,
     onPrMenu,
     tab,
     tabs,
@@ -64,6 +69,8 @@
     /** How far the PR is behind its base. */
     drift: string | null;
     actions: Snippet;
+    /** The PR menu's entries (`prMenuEntries`). */
+    prMenu: MenuEntry[];
     onPrMenu: (id: string) => void;
     tab: ReviewTab;
     tabs: SegmentedOption<ReviewTab>[];
@@ -89,7 +96,16 @@
     shortcutsAnchor: (button: { getBoundingClientRect(): Rect } | null) => Rect | null;
   } = $props();
 
-  const prMenu = $derived(prMenuEntries(!!detail?.summary.isDraft));
+  const state = $derived(detail ? prState(detail.summary) : "open");
+  const decision = $derived(detail && state === "open" ? decisionBadge(detail.reviewDecision) : null);
+  const reviewing = $derived(
+    detail
+      ? reviewers({
+          reviews: latestReviews(detail.reviews, detail.summary.author),
+          reviewRequests: detail.reviewRequests,
+        })
+      : [],
+  );
 </script>
 
 <header bind:offsetHeight={height} class="flex shrink-0 flex-col gap-2.5 border-b border-surface-200-800 px-5 py-3">
@@ -111,8 +127,18 @@
         <span class="font-mono text-surface-500">#{number}</span>
         <LoginAvatar login={detail.summary.author} person={people.get(detail.summary.author)} role="Author" />
         <span class="whitespace-nowrap text-surface-500">{detail.summary.author}</span>
-        {#if detail.summary.isDraft}
+        {#if state === "merged"}
+          <span class="status-badge preset-tonal-tertiary">Merged</span>
+        {:else if state === "closed"}
+          <span class="status-badge preset-tonal-error">Closed</span>
+        {:else if detail.summary.isDraft}
           <span class="status-badge preset-tonal">Draft</span>
+        {/if}
+        {#if decision}
+          <span class="status-badge {TONE_CLASS[decision.tone]}">{decision.label}</span>
+        {/if}
+        {#if reviewing.length > 0}
+          <ReviewerAvatars reviewers={reviewing} {people} />
         {/if}
         {#if drift}
           <span
@@ -141,7 +167,7 @@
             {...buttonProps}
             type="button"
             class="btn-icon btn-icon-sm hover:preset-tonal text-surface-500"
-            disabled={!detail}
+            disabled={!detail || prMenu.length === 0}
           >
             <Ellipsis size={14} aria-hidden="true" />
           </button>
