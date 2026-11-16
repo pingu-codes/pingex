@@ -253,7 +253,8 @@
       <span class="min-w-0 truncate font-mono text-[11px] font-semibold" title={file.path} data-find={PATH_UNIT}
         >{file.path}</span
       >
-      <span class="text-success-500">+{file.additions}</span><span class="text-error-500">−{file.deletions}</span>
+      <span class="text-success-600-400">+{file.additions}</span
+      ><span class="text-error-600-400">−{file.deletions}</span>
       {#if counts.findings > 0}
         <span class="status-badge preset-tonal-primary">{plural(counts.findings, "finding")}</span>
       {/if}
@@ -293,7 +294,7 @@
         <button
           type="button"
           tabindex="-1"
-          class="absolute left-1 z-[1] grid size-4 place-items-center rounded bg-primary-500 text-white"
+          class="absolute left-1 z-[1] grid size-4 place-items-center rounded preset-filled-primary-500"
           style:top="{at.top + 2}px"
           aria-label="Comment on {lineLabel(at.side, at.line)}"
           onclick={() => {

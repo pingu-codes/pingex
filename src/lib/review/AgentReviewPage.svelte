@@ -9,6 +9,7 @@
   import { projects, threadById } from "$lib/app/appData.svelte";
   import { openThreadInCwd, type PrMove } from "$lib/app/navigation.svelte";
   import { providePageThread } from "$lib/app/pageThread";
+  import LoadError from "$lib/components/LoadError.svelte";
   import {
     defaultReviewHarness,
     refreshAgentReviews,
@@ -97,6 +98,8 @@
   const repoName = $derived(basename(repoDir));
   const latest = $derived(findings.latest);
   const anyRun = $derived(findings.runs.length > 0 || findings.findings.length > 0);
+  /** The PR has commits the latest run didn't review: a re-run has something to read. */
+  const newCommits = $derived(!!latest && !!detail && latest.headSha !== detail.headSha);
 
   /** Every (path, side, line) a diff row draws, so Findings elsewhere can
    *  show in the summary instead of nowhere. */
@@ -307,6 +310,14 @@
 {/snippet}
 
 {#snippet summary()}
+  {#if findings.error}
+    <LoadError
+      class="mt-2"
+      title="Couldn't read the agent findings"
+      message={findings.error}
+      onRetry={() => findings.load()}
+    />
+  {/if}
   {#if latest}
     {@const tally = findings.tally}
     <div class="eyebrow mt-2">Agent review</div>
@@ -339,7 +350,7 @@
             Open thread
           </button>
         {/if}
-        {#if latest.status === "done" || latest.status === "failed"}
+        {#if latest.status === "failed" || (latest.status === "done" && newCommits)}
           <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={rerun}>
             Re-run on new commits
           </button>

@@ -17,7 +17,11 @@ const file = (path: string) => ({ path, patch: "", hunks: [] }) as unknown as Pr
  * folded one only its header tall. Scroll events are the test's to send, as a
  * browser sends them after the scroll position changes.
  */
-function page(heights: Record<string, number>) {
+function page(
+  heights: Record<string, number>,
+  /** What the page answers an entry with; taken at once by default. */
+  take: () => boolean | Promise<boolean> | undefined = () => undefined,
+) {
   let files = $state(Object.keys(heights).map(file));
   const folds = new SvelteSet<string>();
   const viewed = new SvelteSet<string>();
@@ -71,7 +75,10 @@ function page(heights: Record<string, number>) {
           }
         },
       },
-      addEntry: (range, body, replacement) => added.push({ range, body, replacement }),
+      addEntry: (range, body, replacement) => {
+        added.push({ range, body, replacement });
+        return take();
+      },
       showFiles: shown,
     });
     detach = reading.attach(scroller) as (() => void) | undefined;
@@ -331,6 +338,28 @@ describe("selected lines and the composer", () => {
     expect(at.reading.selection).toBeNull();
   });
 
+  it("keeps the composer open when the page turns the entry down, at once or after asking", async () => {
+    let answer: boolean | Promise<boolean> = false;
+    const at = page({ "a.ts": 1000 }, () => answer);
+    at.reading.selectLine("a.ts", "RIGHT", 2, false);
+    at.reading.compose("comment");
+    at.reading.add("Guard this", null);
+    expect(at.reading.composer?.mode).toBe("comment");
+
+    let settle!: (taken: boolean) => void;
+    answer = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    const asking = at.reading.add("Guard this", null);
+    // A second ⌘↵ while the page asks adds nothing more.
+    at.reading.add("Guard this", null);
+    expect(at.added).toHaveLength(2);
+    settle(true);
+    await asking;
+    expect(at.reading.composer).toBeNull();
+    expect(at.reading.selection).toBeNull();
+  });
+
   it("selecting another line closes the composer, and Escape drops the selection", () => {
     const at = page({ "a.ts": 1000 });
     at.reading.selectLine("a.ts", "RIGHT", 2, false);
@@ -383,6 +412,33 @@ describe("the keys", () => {
     menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }));
     menu.remove();
     expect(pageKeys.back).toHaveBeenCalledOnce();
+  });
+
+  it("⌘↵ submits from the page and from the review's own fields, never from a reply or an edit", () => {
+    const submit = vi.fn();
+    const at = page({ "a.ts": 1000 });
+    const press = (target: HTMLElement, init: KeyboardEventInit) => {
+      document.body.append(target);
+      target.addEventListener("keydown", (event) => at.reading.onKeydown(event, { submit }), { once: true });
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true, bubbles: true, ...init }));
+      target.remove();
+    };
+
+    const reply = document.createElement("textarea");
+    press(reply, { metaKey: true });
+    press(reply, { ctrlKey: true });
+    expect(submit).not.toHaveBeenCalled();
+
+    const summary = document.createElement("textarea");
+    summary.dataset.reviewSubmit = "";
+    press(summary, { metaKey: true });
+    expect(submit).toHaveBeenCalledOnce();
+
+    press(document.createElement("div"), { ctrlKey: true });
+    const verdict = document.createElement("input");
+    verdict.type = "radio";
+    press(verdict, { metaKey: true });
+    expect(submit).toHaveBeenCalledTimes(3);
   });
 
   it("leaves keys typed into a field, or already taken, to them", () => {

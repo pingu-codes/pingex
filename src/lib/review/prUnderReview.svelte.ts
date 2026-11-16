@@ -7,6 +7,9 @@
 //   head, and re-reads "changes since" when they are showing. An answer for
 //   a head the PR has since left is dropped.
 // - The stored Pending review is read once, beside the first head's marks.
+//   One written against an earlier head stays there (`stale`) until it is
+//   moved to the PR's head, which only happens when every entry's lines are
+//   in that head's diff (`moveToHead`).
 // - Reads by SHA ("changes since", a whole file) and marking the Seen head
 //   fetch the PR's refs first (ADR 0004).
 // - Submit posts the review, then marks the head as seen, then re-reads. It
@@ -24,7 +27,7 @@ import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import { fileBlob, prPlace } from "$lib/review/reviewPage";
 import { commands } from "$lib/services/homeRouting";
 import { type QueryHandle, query } from "$lib/services/queryCache.svelte";
-import type { ChangesSince, PrDetail, PrFile, PrFileContents } from "$lib/types";
+import type { ChangesSince, PendingEntry, PrDetail, PrFile, PrFileContents } from "$lib/types";
 import { submitState } from "$lib/utils/actionState.svelte";
 import { errorMessage } from "$lib/utils/errors";
 
@@ -136,6 +139,23 @@ export class PrUnderReview {
     return !!this.detail && !!head && head !== this.detail.headSha;
   }
 
+  /** While `stale`, the entries whose lines are not in the diff at the PR's
+   *  head, which keep the review from moving there. */
+  get staleBlockers(): PendingEntry[] {
+    const at = this.detail;
+    return at && this.stale ? this.#pending.blockersAt(at.files) : [];
+  }
+
+  /** Pin a stale Pending review to the head the PR is at, so it posts
+   *  against the diff the page shows. False, changing nothing, while an
+   *  entry's lines are not in that diff (`staleBlockers`). */
+  moveToHead(): boolean {
+    const at = this.detail;
+    if (!at || this.staleBlockers.length > 0) return false;
+    if (this.stale || this.#pending.writtenAt) this.#pending.moveTo(at.headSha);
+    return true;
+  }
+
   /** A write, submit or "changes since" read is running. */
   get busy(): boolean {
     return this.#action.busy || this.#sinceRead !== null;
@@ -166,6 +186,16 @@ export class PrUnderReview {
   /** Why the last of those failed, or `null`. */
   get error(): string | null {
     return this.#action.error;
+  }
+
+  /** Put the last failure away once the reviewer has read it. */
+  dismissError(): void {
+    this.#action.error = null;
+  }
+
+  /** Read the PR again, as after `loadError`. */
+  retryLoad(): Promise<void> {
+    return this.#detail.reload();
   }
 
   /** Show every changed file, or read and show the changes since the Seen

@@ -18,6 +18,7 @@ vi.mock("$lib/services/homeRouting", async (importOriginal) => {
       reviewReply: vi.fn(actual.commands.reviewReply),
       reviewSubmitPendingReview: vi.fn(actual.commands.reviewSubmitPendingReview),
       reviewPrDetail: vi.fn(actual.commands.reviewPrDetail),
+      reviewResolveThread: vi.fn(actual.commands.reviewResolveThread),
     },
   };
 });
@@ -41,7 +42,11 @@ beforeEach(() => {
   vi.mocked(commands.reviewReply).mockClear();
   vi.mocked(commands.reviewSubmitPendingReview).mockClear();
   vi.mocked(commands.reviewPrDetail).mockClear();
+  vi.mocked(commands.reviewResolveThread).mockClear();
 });
+
+/** A promise that never settles: a write still running. */
+const running = () => new Promise<never>(() => {});
 
 describe("ReviewPage", () => {
   it("comes back as it was left: the tab, the filter, the folds and the scroll", async () => {
@@ -508,6 +513,94 @@ describe("ReviewPage", () => {
 
     expect(within(yourReview()).getByRole("radiogroup", { name: "Verdict" })).toBeInTheDocument();
     expect(within(yourReview()).getByRole("radio", { name: "Request changes" })).toBeInTheDocument();
+  });
+});
+
+describe("writes on the page", () => {
+  it("⌘↵ in a reply posts that reply, and never submits the pending review", async () => {
+    const user = userEvent.setup();
+    const pending = new PendingReviewStore(repoDir, THREADED_PR);
+    renderPage({ pending });
+    await opened();
+    pending.setSummary("Looks right");
+
+    const thread = screen.getByRole("group", { name: "Thread on src/lib/loader.ts:4" });
+    await user.type(within(thread).getByRole("textbox", { name: "Reply" }), "Fine as is");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(commands.reviewReply).toHaveBeenCalledWith(repoDir, THREADED_PR, 10, "Fine as is"));
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(commands.reviewReply).toHaveBeenCalledOnce();
+    expect(commands.reviewSubmitPendingReview).not.toHaveBeenCalled();
+  });
+
+  it("resolving one thread shows it busy there and leaves the other threads alone", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.reviewResolveThread).mockImplementationOnce(running);
+    renderPage();
+    await opened();
+
+    const first = screen.getByRole("group", { name: "Thread on src/lib/loader.ts:4" });
+    const second = screen.getByRole("group", { name: "Thread on src/lib/loader.ts:6" });
+    await user.click(within(first).getByRole("button", { name: "Resolve" }));
+
+    expect(within(first).getByRole("status")).toHaveTextContent("Saving…");
+    expect(within(first).getByRole("button", { name: "Resolve" })).toBeDisabled();
+    expect(within(second).queryByRole("status")).toBeNull();
+    expect(within(second).getByRole("button", { name: "Resolve" })).toBeEnabled();
+  });
+
+  it("says Submitting… while the review posts", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.reviewSubmitPendingReview).mockImplementationOnce(running);
+    const pending = new PendingReviewStore(repoDir, THREADED_PR);
+    renderPage({ pending });
+    await opened();
+    pending.setSummary("Looks right");
+
+    await user.click(within(yourReview()).getByRole("button", { name: "Submit review" }));
+    const submit = await within(yourReview()).findByRole("button", { name: "Submitting…" });
+    expect(submit).toBeDisabled();
+  });
+
+  it("says when GitHub listed only some of the files, and what it couldn't read", async () => {
+    const real = vi.mocked(commands.reviewPrDetail).getMockImplementation();
+    vi.mocked(commands.reviewPrDetail).mockImplementationOnce(async (...args) => ({
+      ...(await (real as typeof commands.reviewPrDetail)(...args)),
+      filesTruncated: true,
+      readWarnings: ["Couldn't read the review threads: rate limited"],
+    }));
+    renderPage();
+    await opened();
+
+    expect(screen.getByText(/Showing the first 2 files/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All files on GitHub" })).toBeInTheDocument();
+    expect(screen.getByText("Couldn't read the review threads: rate limited")).toBeInTheDocument();
+  });
+
+  it("moves a review left on an older commit to the latest one, or says which lines keep it there", async () => {
+    const user = userEvent.setup();
+    const anchor = (line: number) => ({ path: "src/lib/loader.ts", side: "RIGHT", line, startLine: null });
+    const save = (line: number) =>
+      commands.reviewSavePendingReview(repoDir, THREADED_PR, {
+        headSha: "0ld0ld0",
+        entries: [{ kind: "comment", id: "c1", anchor: anchor(line), body: "Guard this" }],
+        summary: "",
+        verdict: "comment",
+        updatedAt: 0,
+      });
+
+    await save(999);
+    const blocked = renderPage();
+    await opened();
+    expect(await within(yourReview()).findByText(/can't move to the latest commit: loader.ts:999/)).toBeInTheDocument();
+    expect(within(yourReview()).queryByRole("button", { name: "Move to latest commit" })).toBeNull();
+    blocked.unmount();
+
+    await save(4);
+    renderPage();
+    await opened();
+    await user.click(await within(yourReview()).findByRole("button", { name: "Move to latest commit" }));
+    expect(within(yourReview()).queryByText(/new commits since you wrote these/)).toBeNull();
   });
 });
 

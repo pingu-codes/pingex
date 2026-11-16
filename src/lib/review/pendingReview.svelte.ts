@@ -8,8 +8,9 @@
 //   pending.add({ kind: "acceptedFinding", findingId, anchor, body })
 // and ask `pending.hasFinding(findingId)` to show it as added.
 
+import { diffRows } from "$lib/review/reviewPage";
 import { commands } from "$lib/services/homeRouting";
-import type { PendingEntry, PendingReview, ReviewVerdict } from "$lib/types";
+import type { DiffAnchor, PendingEntry, PendingReview, PrFile, ReviewVerdict } from "$lib/types";
 import { errorMessage } from "$lib/utils/errors";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -126,6 +127,30 @@ export class PendingReviewStore {
 
   setVerdict(verdict: ReviewVerdict): void {
     this.verdict = verdict;
+    this.#autosave();
+  }
+
+  /** The entries whose lines are not in `files`' diff (another head's), so
+   *  the review can't move there: a comment must sit on a line of the diff
+   *  it posts against. A reply goes to its thread wherever that is. */
+  blockersAt(files: readonly PrFile[]): PendingEntry[] {
+    const lines = new Set<string>();
+    for (const file of files) {
+      for (const row of diffRows(file)) if (row.kind === "line") lines.add(`${file.path}|${row.side}|${row.number}`);
+    }
+    const has = (anchor: DiffAnchor, line: number) => lines.has(`${anchor.path}|${anchor.side}|${line}`);
+    return this.entries.filter(
+      (entry) =>
+        entry.kind !== "reply" &&
+        !(has(entry.anchor, entry.anchor.line) && has(entry.anchor, entry.anchor.startLine ?? entry.anchor.line)),
+    );
+  }
+
+  /** Pin the review to another head, as when every entry's lines are still
+   *  in its diff (`blockersAt`). */
+  moveTo(head: string): void {
+    this.headSha = head;
+    this.writtenAt = null;
     this.#autosave();
   }
 

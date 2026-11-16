@@ -32,6 +32,9 @@ import type { PrFile } from "$lib/types";
 /** The composer open on the selected lines. */
 export type Composer = { range: LineRange; mode: "comment" | "suggestion" };
 
+/** What the composer's text becomes; `false` keeps the composer open. */
+type AddEntry = (range: LineRange, body: string, replacement: string | null) => unknown;
+
 /** The folded files, by path. The page keeps them, so it decides how long they last. */
 export type Folds = {
   has(path: string): boolean;
@@ -86,8 +89,10 @@ export class DiffReading {
   readonly #files: () => readonly PrFile[];
   readonly #folds: Folds;
   readonly #viewed: ViewedMarks;
-  readonly #addEntry: (range: LineRange, body: string, replacement: string | null) => void;
+  readonly #addEntry: AddEntry;
   readonly #showFiles: (() => void) | undefined;
+  /** An entry the page is still deciding on: a second ⌘↵ adds nothing. */
+  #adding = false;
 
   /** The file last chosen or measured, which may have left the list. */
   #chosen = $state<string | null>(null);
@@ -110,8 +115,9 @@ export class DiffReading {
     files: () => readonly PrFile[];
     folds: Folds;
     viewed: ViewedMarks;
-    /** Turn the composer's text into the page's note or comment on `range`. */
-    addEntry: (range: LineRange, body: string, replacement: string | null) => void;
+    /** Turn the composer's text into the page's note or comment on `range`.
+     *  `false`, or a promise of it, turns it down and keeps the composer. */
+    addEntry: AddEntry;
     /** Show the file list, when the page has other tabs. A jump calls it first. */
     showFiles?: () => void;
   }) {
@@ -231,13 +237,24 @@ export class DiffReading {
     else if (this.#selection) this.#composer = { range: this.#selection, mode };
   }
 
-  /** The composer's text becomes the page's entry; the selection is done. */
-  add(body: string, replacement: string | null): void {
+  /** The composer's text becomes the page's entry; the selection is done.
+   *  When the page turns it down (`false`, as after asking), the composer
+   *  stays open with its text. */
+  add(body: string, replacement: string | null): Promise<void> | undefined {
     const range = this.#composer?.range;
-    if (!range) return;
-    this.#addEntry(range, body, replacement);
-    this.#composer = null;
-    this.#selection = null;
+    if (!range || this.#adding) return;
+    const done = (taken: unknown) => {
+      // Not if the reader moved on to other lines meanwhile.
+      if (taken === false || this.#composer?.range !== range) return;
+      this.#composer = null;
+      this.#selection = null;
+    };
+    const taken = this.#addEntry(range, body, replacement);
+    if (!(taken instanceof Promise)) return void done(taken);
+    this.#adding = true;
+    return (taken as Promise<unknown>).then(done).finally(() => {
+      this.#adding = false;
+    });
   }
 
   /** The keys of a diff page. This runs ] and [ (next and previous file), v
@@ -368,10 +385,21 @@ function fileInView(count: number, box: (index: number) => FileBox, viewTop: num
   return first < count && box(first).top < viewBottom ? first : -1;
 }
 
+const FIELD = "input, textarea, select, [contenteditable='true']";
+/** A field that takes typed text, and so may have a ⌘↵ of its own. A focused
+ *  checkbox or verdict radio doesn't. */
+const TEXT_FIELD = "textarea, [contenteditable='true'], input:not([type='checkbox']):not([type='radio'])";
+
 /** The command `event` presses, or `null`. Keys typed into a field are the
- *  field's, except ⌘↵ which submits from anywhere. */
+ *  field's. ⌘↵ submits from anywhere but a text field, where it is the field's
+ *  own send (a reply, an edit), unless the field is part of the review
+ *  itself and says so with `data-review-submit` (the summary). */
 function reviewKey(event: KeyboardEvent): ReviewKeyCommand | null {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") return "submit";
+  const target = event.target as HTMLElement | null;
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    const field = target?.closest?.(TEXT_FIELD);
+    return !field || field.closest("[data-review-submit]") ? "submit" : null;
+  }
   if ((event.metaKey || event.ctrlKey) && !event.altKey) {
     const key = event.key.toLowerCase();
     // With Shift, ⌘F is the sidebar's thread search.
@@ -379,8 +407,7 @@ function reviewKey(event: KeyboardEvent): ReviewKeyCommand | null {
     if (key === "g") return event.shiftKey ? "findPrevious" : "findNext";
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return null;
+  if (target?.closest?.(FIELD)) return null;
   // An open menu or listbox closes on Escape; the page must not also leave.
   if (event.key === "Escape" && target?.closest?.("[role='menu'], [role='listbox']")) return null;
   const map: Record<string, ReviewKeyCommand> = {

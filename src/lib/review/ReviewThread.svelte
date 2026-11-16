@@ -9,9 +9,10 @@
 </script>
 
 <script lang="ts">
-  import { Ellipsis } from "@lucide/svelte";
+  import { Ellipsis, LoaderCircle } from "@lucide/svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
+  import TooltipAnchor from "$lib/components/TooltipAnchor.svelte";
   import type { People } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
   import CommentBody from "$lib/review/CommentBody.svelte";
@@ -24,6 +25,7 @@
     people,
     prUrl,
     busy = false,
+    paused = false,
     onReplyNow,
     onAddToReview,
     onResolve,
@@ -39,7 +41,10 @@
     viewer: string;
     people?: People;
     prUrl: string;
+    /** A write to this thread is running: its spinner shows and its writes wait. */
     busy?: boolean;
+    /** Its writes wait for something else (the review is submitting), with no spinner. */
+    paused?: boolean;
     /** Post a reply at once; resolves whether it was posted. */
     onReplyNow: (commentId: number, body: string) => Promise<boolean>;
     /** Hold a reply in the pending review. */
@@ -63,6 +68,7 @@
   let editBody = $state("");
   let replyBox = $state<HTMLTextAreaElement | null>(null);
 
+  const blocked = $derived(busy || paused);
   const location = $derived(`${thread.path}:${thread.line ?? "file"}`);
   const root = $derived(thread.comments[0]);
   const commentUrl = (comment: PrComment) => `${prUrl}#discussion_r${comment.id}`;
@@ -95,7 +101,7 @@
         id: "resolve",
         label: "Resolve thread",
         shortcut: "CmdOrCtrl+Enter",
-        disabled: thread.resolved,
+        disabled: thread.resolved || blocked,
       },
       { id: "copy-link", label: "Copy link" },
       { id: "open", label: "Open on GitHub" },
@@ -149,7 +155,7 @@
 
   async function replyNow() {
     const body = reply.trim();
-    if (!body || !root) return;
+    if (!body || !root || blocked) return;
     if (await onReplyNow(root.id, body)) reply = "";
   }
 
@@ -162,8 +168,16 @@
 
   async function saveEdit(comment: PrComment) {
     const body = editBody.trim();
-    if (!body) return;
+    if (!body || blocked) return;
     if (await onEdit(comment, body)) editing = null;
+  }
+
+  /** ⌘↵ in a box sends that box, and never the whole review too. */
+  function sendKey(event: KeyboardEvent, send: () => unknown) {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    send();
   }
 </script>
 
@@ -203,19 +217,28 @@
               bind:value={editBody}
               rows="3"
               class="field w-full resize-y text-[13px]"
+              onkeydown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  editing = null;
+                } else sendKey(event, () => saveEdit(comment));
+              }}
             ></textarea>
             <div class="flex justify-end gap-1.5">
               <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={() => (editing = null)}>
                 Cancel
               </button>
-              <button
-                type="button"
-                class="btn btn-sm preset-tonal text-[11px]"
-                disabled={busy}
-                onclick={() => saveEdit(comment)}
-              >
-                Save
-              </button>
+              <TooltipAnchor label="⌘↵" class="flex">
+                <button
+                  type="button"
+                  class="btn btn-sm preset-tonal text-[11px]"
+                  disabled={blocked || !editBody.trim()}
+                  onclick={() => saveEdit(comment)}
+                >
+                  Save
+                </button>
+              </TooltipAnchor>
             </div>
           {:else}
             <CommentBody class="pl-6" body={comment.body} findId="comment:{comment.id}" />
@@ -233,22 +256,30 @@
       rows="2"
       placeholder="Reply…"
       class="field w-full resize-none text-[13px]"
+      onkeydown={(event) => sendKey(event, replyNow)}
     ></textarea>
     <div class="flex flex-wrap items-center gap-1.5">
       {#if !thread.resolved}
-        <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" disabled={busy} onclick={onResolve}>
+        <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" disabled={blocked} onclick={onResolve}>
           Resolve
         </button>
       {/if}
+      {#if busy}
+        <span role="status" class="inline-flex items-center gap-1 text-surface-500">
+          <LoaderCircle size={12} class="animate-spin" aria-hidden="true" />Saving…
+        </span>
+      {/if}
       <span class="grow"></span>
-      <button
-        type="button"
-        class="btn btn-sm hover:preset-tonal text-[11px]"
-        disabled={busy || !reply.trim()}
-        onclick={replyNow}
-      >
-        Reply now
-      </button>
+      <TooltipAnchor label="⌘↵" class="flex">
+        <button
+          type="button"
+          class="btn btn-sm hover:preset-tonal text-[11px]"
+          disabled={blocked || !reply.trim()}
+          onclick={replyNow}
+        >
+          Reply now
+        </button>
+      </TooltipAnchor>
       <button type="button" class="btn btn-sm preset-tonal text-[11px]" disabled={!reply.trim()} onclick={addToReview}>
         Add to review
       </button>

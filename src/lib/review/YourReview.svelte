@@ -5,7 +5,7 @@
   review's summary card goes; Up next lists the PRs waiting on me.
 -->
 <script lang="ts">
-  import { AlertTriangle, PanelRightClose, X } from "@lucide/svelte";
+  import { AlertTriangle, LoaderCircle, PanelRightClose, X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import Segmented from "$lib/components/Segmented.svelte";
   import TooltipAnchor from "$lib/components/TooltipAnchor.svelte";
@@ -20,8 +20,11 @@
     pending,
     busy = false,
     canSubmit = false,
+    submitting = false,
     error = null,
     stale = false,
+    staleBlockers = [],
+    onMoveToHead,
     onSubmit,
     onJump,
     upNext,
@@ -35,9 +38,15 @@
     busy?: boolean;
     /** There is something to post (`PrUnderReview.canSubmit`). */
     canSubmit?: boolean;
+    /** The review is being posted. */
+    submitting?: boolean;
     error?: string | null;
     /** The PR moved on since the entries were written. */
     stale?: boolean;
+    /** While stale, the entries whose lines the latest commit's diff lacks. */
+    staleBlockers?: PendingEntry[];
+    /** Pin the stale review to the latest commit; offered when nothing blocks it. */
+    onMoveToHead?: () => void;
     onSubmit: () => void;
     /** Scroll to where an entry sits. */
     onJump: (entry: PendingEntry) => void;
@@ -110,9 +119,22 @@
   {/if}
 
   {#if stale || pending.writtenAt}
-    <div class="flex items-start gap-1.5 rounded-md preset-tonal-warning p-2">
+    <div role="status" class="flex items-start gap-1.5 rounded-md preset-tonal-warning p-2">
       <AlertTriangle size={13} class="mt-px shrink-0" aria-hidden="true" />
-      <span>The PR has new commits since you wrote these. They will post against the commit you read.</span>
+      <div class="flex min-w-0 flex-col items-start gap-1.5">
+        <span>The PR has new commits since you wrote these. They will post against the commit you read.</span>
+        {#if staleBlockers.length > 0}
+          <span>
+            They can't move to the latest commit: {staleBlockers.map(entryLabel).join(", ")}
+            {staleBlockers.length === 1 ? "is on a line" : "are on lines"}
+            not in its diff.
+          </span>
+        {:else if onMoveToHead}
+          <button type="button" class="btn btn-sm hover:preset-tonal -ml-2 text-[11px]" onclick={onMoveToHead}>
+            Move to latest commit
+          </button>
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -122,6 +144,7 @@
     rows="4"
     placeholder="Overall comment"
     class="field w-full resize-none text-[13px]"
+    data-review-submit
     value={pending.summary}
     oninput={(event) => pending.setSummary(event.currentTarget.value)}
     onblur={() => void pending.save().catch(() => {})}
@@ -157,7 +180,11 @@
       disabled={busy || !canSubmit}
       onclick={onSubmit}
     >
-      {submitLabel}
+      {#if submitting}
+        <LoaderCircle size={13} class="animate-spin" aria-hidden="true" />Submitting…
+      {:else}
+        {submitLabel}
+      {/if}
     </button>
   </TooltipAnchor>
 

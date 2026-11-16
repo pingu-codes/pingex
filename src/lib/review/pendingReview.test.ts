@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type NewPendingEntry, PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import { commands } from "$lib/services/homeRouting";
-import type { PendingReview } from "$lib/types";
+import type { PendingReview, PrFile } from "$lib/types";
 
 vi.mock("$lib/services/homeRouting", () => ({
   commands: {
@@ -86,6 +86,34 @@ describe("the head a review posts against", () => {
     pending.syncHead("newer");
     expect(pending.headSha).toBe("old");
     expect(pending.writtenAt).toBe("old");
+  });
+
+  it("names the entries whose lines another head's diff lacks, and moves to that head", async () => {
+    vi.mocked(commands.reviewPendingReview).mockResolvedValue(stored({ summary: "Nearly" }));
+    const pending = await loaded("new");
+    pending.add(COMMENT);
+    pending.add({
+      ...COMMENT,
+      anchor: { path: "a.ts", side: "RIGHT", line: 3, startLine: 2 },
+      body: "Range",
+    } as NewPendingEntry);
+    pending.add({ kind: "reply", threadId: "T", commentId: 1, path: "gone.ts", line: 9, body: "Sure" });
+    const diff = (lines: number[]) =>
+      [
+        {
+          path: "a.ts",
+          hunks: [{ lines: lines.map((line) => ({ kind: "context", oldLine: line, newLine: line, content: "" })) }],
+        },
+      ] as unknown as PrFile[];
+
+    // A range needs both ends; a reply goes to its thread wherever it is.
+    expect(pending.blockersAt(diff([1, 3])).map((entry) => entry.body)).toEqual(["Range"]);
+    expect(pending.blockersAt(diff([1, 2, 3]))).toEqual([]);
+
+    pending.moveTo("new");
+    expect(pending.headSha).toBe("new");
+    expect(pending.writtenAt).toBeNull();
+    await vi.waitFor(() => expect(lastSaved()?.headSha).toBe("new"));
   });
 });
 

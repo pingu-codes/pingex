@@ -82,8 +82,9 @@
     <div class="eyebrow mt-2">Commits</div>
     <div class="panel-card flex flex-col p-1.5">
       {#each pr.commits as commit (commit.oid)}
-        <div class="menu-row">
-          <span class="font-mono text-[11px] text-surface-500">{commit.shortOid}</span>{commit.headline}
+        <div class="flex min-w-0 items-center gap-2 px-2 py-1.5 text-xs">
+          <span class="shrink-0 font-mono text-[11px] text-surface-500">{commit.shortOid}</span>
+          <span class="min-w-0 truncate" title={commit.headline}>{commit.headline}</span>
         </div>
       {/each}
     </div>

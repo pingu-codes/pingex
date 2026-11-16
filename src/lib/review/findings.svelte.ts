@@ -9,6 +9,7 @@ import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import { type DiffSide, groupBy } from "$lib/review/reviewPage";
 import { commands } from "$lib/services/homeRouting";
 import type { AgentReview, DismissReason, Finding, PendingEntry } from "$lib/types";
+import { errorMessage } from "$lib/utils/errors";
 
 export { findingAnchor, findingBody };
 
@@ -55,7 +56,7 @@ export class FindingsStore {
       this.findings = await commands.reviewFindings(this.repoDir, this.number);
       this.error = null;
     } catch (cause) {
-      this.error = String(cause);
+      this.error = errorMessage(cause);
     } finally {
       this.loaded = true;
     }

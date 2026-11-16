@@ -16,12 +16,13 @@
   The page lays them out.
 -->
 <script lang="ts">
-  import { ArrowUp, ChevronLeft, PanelRightOpen } from "@lucide/svelte";
+  import { AlertTriangle, ArrowUp, ChevronLeft, PanelRightOpen, X } from "@lucide/svelte";
   import { type Snippet, untrack } from "svelte";
   import { dialogStack, openDialog } from "$lib/app/dialogs.svelte";
   import type { PrMove } from "$lib/app/navigation.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import LoadError from "$lib/components/LoadError.svelte";
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import { peopleByLogin } from "$lib/inbox/inbox";
   import ChecksTab from "$lib/review/ChecksTab.svelte";
@@ -41,6 +42,7 @@
   import {
     type AskAgentRequest,
     type DiffSide,
+    entryLabel,
     entryLocation,
     type FileCounts,
     fileCounts,
@@ -199,9 +201,16 @@
     folds: review.files.collapsed,
     viewed: { has: (path) => viewed.has(path), set: (targets, value) => review.setViewed(targets, value) },
     addEntry(range, body, replacement) {
-      const anchor = rangeAnchor(range);
-      if (replacement !== null) pending.add({ kind: "suggestion", anchor, body, replacement });
-      else pending.add({ kind: "comment", anchor, body });
+      const add = () => {
+        const anchor = rangeAnchor(range);
+        if (replacement !== null) pending.add({ kind: "suggestion", anchor, body, replacement });
+        else pending.add({ kind: "comment", anchor, body });
+        return true;
+      };
+      // The line is on the head the page shows: a review left on an older
+      // head moves up to it first, or the reviewer says to mix them.
+      if (!review.stale || review.moveToHead()) return add();
+      return confirmMixedHeads().then((confirmed) => confirmed && add());
     },
     showFiles: () => (tab = "files"),
   });
@@ -382,6 +391,23 @@
 
   // --- lines and the pending review ----------------------------------------
 
+  /** A new comment on a review that can't move to the PR's head: it would
+   *  post against the older commit too, where its line may differ. */
+  async function confirmMixedHeads(): Promise<boolean> {
+    const blockers = review.staleBlockers;
+    const confirmed = await openDialog(ConfirmDialog, {
+      title: "Add to a review on an older commit?",
+      body: [
+        `Your pending review is on ${shortSha(pending.headSha)}, and the PR has new commits. It can't move to the latest commit: the comments below are on lines that are not in its diff.`,
+        "This comment would post against the older commit too, where its line may hold something else.",
+      ],
+      detail: blockers.map(entryLabel),
+      confirmLabel: "Add anyway",
+      tone: "warning" as const,
+    });
+    return confirmed === true;
+  }
+
   function askAgent(request: Omit<AskAgentRequest, "number" | "title">) {
     onAskAgent?.({ ...request, number, title: detail?.summary.title ?? "" });
   }
@@ -401,8 +427,11 @@
 
   // --- threads -------------------------------------------------------------
 
-  async function replyNow(commentId: number, body: string): Promise<boolean> {
-    return review.write(() => commands.reviewReply(repoDir, number, commentId, body));
+  /** What a write to one thread runs under, so only that thread shows it. */
+  const threadKey = (thread: CommentThread) => `thread:${thread.key}`;
+
+  async function replyNow(thread: CommentThread, commentId: number, body: string): Promise<boolean> {
+    return review.write(() => commands.reviewReply(repoDir, number, commentId, body), threadKey(thread));
   }
 
   function holdReply(thread: (typeof threads)[number], body: string) {
@@ -418,25 +447,31 @@
     });
   }
 
-  async function resolve(threadId: string) {
-    await review.write(() => commands.reviewResolveThread(repoDir, threadId));
+  async function resolve(thread: CommentThread) {
+    await review.write(() => commands.reviewResolveThread(repoDir, thread.key), threadKey(thread));
   }
 
-  async function editComment(comment: PrComment, body: string): Promise<boolean> {
-    return review.write(() =>
-      commands.reviewEditComment(repoDir, { kind: comment.path ? "review" : "conversation", id: comment.id }, body),
+  /** A conversation comment's writes; a thread's comments write under its `threadKey`. */
+  const commentKey = (comment: PrComment) => `comment:${comment.id}`;
+
+  async function editComment(comment: PrComment, body: string, key = commentKey(comment)): Promise<boolean> {
+    return review.write(
+      () =>
+        commands.reviewEditComment(repoDir, { kind: comment.path ? "review" : "conversation", id: comment.id }, body),
+      key,
     );
   }
 
-  async function deleteComment(comment: PrComment) {
+  async function deleteComment(comment: PrComment, key = commentKey(comment)) {
     const confirmed = await openDialog(ConfirmDialog, {
       title: "Delete this comment?",
       body: "It is removed from the pull request on GitHub.",
       confirmLabel: "Delete",
     });
     if (!confirmed) return;
-    await review.write(() =>
-      commands.reviewDeleteComment(repoDir, { kind: comment.path ? "review" : "conversation", id: comment.id }),
+    await review.write(
+      () => commands.reviewDeleteComment(repoDir, { kind: comment.path ? "review" : "conversation", id: comment.id }),
+      key,
     );
   }
 
@@ -475,6 +510,12 @@
       });
       if (confirmed) await review.write(() => commands.reviewClose(repoDir, number));
     }
+  }
+
+  /** Put the sticky failure away once read. */
+  function dismissFailure() {
+    review.dismissError();
+    logs.error = null;
   }
 
   async function loadCheckLogs() {
@@ -646,16 +687,57 @@
     {#if failure}
       <!-- Sticky: a failed write must show even with the topbar scrolled away. -->
       <div class="sticky top-0 z-20 shrink-0 bg-surface-50-950 px-5 pt-2">
-        <div class="error-note rounded-md">{failure}</div>
+        <div role="alert" class="error-note flex items-start gap-2 rounded-md">
+          <span class="min-w-0 grow break-words">{failure}</span>
+          <TooltipButton
+            type="button"
+            label="Dismiss"
+            class="btn-icon btn-icon-sm hover:preset-tonal -m-1 shrink-0"
+            onclick={dismissFailure}
+          >
+            <X size={12} aria-hidden="true" />
+          </TooltipButton>
+        </div>
+      </div>
+    {/if}
+
+    {#if detail && (detail.filesTruncated || detail.readWarnings.length > 0)}
+      <div class="flex flex-col gap-1.5 px-5 pt-2">
+        {#if detail.filesTruncated}
+          <div role="status" class="flex items-start gap-1.5 rounded-md preset-tonal-warning p-2">
+            <AlertTriangle size={13} class="mt-px shrink-0" aria-hidden="true" />
+            <span class="min-w-0 grow">
+              Showing the first {detail.files.length} files. GitHub lists no more than that here, so the rest are only
+              on GitHub.
+            </span>
+            {#if detail.summary.url}
+              <button
+                type="button"
+                class="btn btn-sm hover:preset-tonal -my-1 shrink-0 text-[11px]"
+                onclick={() => void commands.openExternalUrl(`${detail.summary.url}/files`)}
+              >
+                All files on GitHub
+              </button>
+            {/if}
+          </div>
+        {/if}
+        {#each detail.readWarnings as warning, index (index)}
+          <div role="status" class="flex items-start gap-1.5 rounded-md preset-tonal-warning p-2">
+            <AlertTriangle size={13} class="mt-px shrink-0" aria-hidden="true" />
+            <span class="min-w-0 grow break-words">{warning}</span>
+          </div>
+        {/each}
       </div>
     {/if}
 
     {#if review.loadError}
       <div class="grid flex-1 place-items-center p-8">
-        <div class="error-note max-w-md">
-          <div class="font-semibold">Could not load this pull request</div>
-          <p class="mt-1">{review.loadError}</p>
-        </div>
+        <LoadError
+          class="max-w-md"
+          title="Couldn't load this pull request"
+          message={review.loadError}
+          onRetry={() => review.retryLoad()}
+        />
       </div>
     {:else}
       <div class="relative flex flex-1">
@@ -786,7 +868,10 @@
               {pending}
               {busy}
               canSubmit={review.canSubmit}
+              submitting={review.isBusy("submit")}
               stale={review.stale}
+              staleBlockers={review.staleBlockers}
+              onMoveToHead={() => review.moveToHead()}
               onSubmit={() => review.submit()}
               onJump={(entry) => reading.jumpTo(entryLocation(entry).path)}
               upNext={queue}
@@ -840,12 +925,13 @@
     thread={found}
     {viewer}
     prUrl={detail?.summary.url ?? ""}
-    {busy}
-    onReplyNow={replyNow}
+    busy={review.isBusy(threadKey(found))}
+    paused={review.isBusy("submit")}
+    onReplyNow={(commentId, body) => replyNow(found, commentId, body)}
     onAddToReview={(body) => holdReply(found, body)}
-    onResolve={() => resolve(found.key)}
-    onEdit={editComment}
-    onDelete={deleteComment}
+    onResolve={() => resolve(found)}
+    onEdit={(comment, body) => editComment(comment, body, threadKey(found))}
+    onDelete={(comment) => deleteComment(comment, threadKey(found))}
     agentThreads={prThreads}
     startHint={checkoutHint}
     onHandToAgent={(comment, askOnly, threadId) =>

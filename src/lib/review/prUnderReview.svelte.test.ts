@@ -171,7 +171,39 @@ describe("following the PR's head", () => {
     expect(pending.headSha).toBe("head1");
     expect(review.stale).toBe(true);
   });
+
+  it("moves a stale review to the new head when every entry's line is in its diff", async () => {
+    const { review, pending } = open();
+    await vi.waitFor(() => expect(review.ready).toBe(true));
+    pending.add(COMMENT);
+    pushWithLines("head2", [2, 3]);
+    await vi.waitFor(() => expect(review.detail?.headSha).toBe("head2"));
+
+    // src/a.ts:1 is not in the new diff: nothing moves.
+    expect(review.staleBlockers.map((entry) => entry.body)).toEqual(["Looks off"]);
+    expect(review.moveToHead()).toBe(false);
+    expect(pending.headSha).toBe("head1");
+
+    pushWithLines("head3", [1, 2]);
+    await vi.waitFor(() => expect(review.detail?.headSha).toBe("head3"));
+    expect(review.staleBlockers).toEqual([]);
+    expect(review.moveToHead()).toBe(true);
+    expect(pending.headSha).toBe("head3");
+    expect(review.stale).toBe(false);
+    await vi.waitFor(() => expect(lastSaved()?.headSha).toBe("head3"));
+  });
 });
+
+/** A push whose diff of src/a.ts adds `lines` on the head. */
+function pushWithLines(headSha: string, lines: number[]) {
+  const detail = detailAt(headSha);
+  detail.files[0] = {
+    ...detail.files[0],
+    hunks: [{ lines: lines.map((line) => ({ kind: "add", oldLine: null, newLine: line, content: "x" })) }],
+  } as unknown as PrFile;
+  mocked.reviewPrDetail.mockResolvedValue(detail);
+  invalidate({ names: ["reviewPrDetail"] });
+}
 
 describe("changes since the Seen head", () => {
   it("fetches the PR's refs before reading them", async () => {
@@ -363,5 +395,23 @@ describe("writes and reads by SHA", () => {
     fetch.resolve(undefined as never);
     await vi.waitFor(() => expect(handle.value).toBeDefined());
     expect(mocked.reviewFile).toHaveBeenCalledWith(REPO, "abc", "src/a.ts");
+  });
+});
+
+describe("failures", () => {
+  it("reads the PR again after a failed load, and puts a write's failure away when dismissed", async () => {
+    mocked.reviewPrDetail.mockRejectedValueOnce(new Error("gh: timed out"));
+    const { review } = open();
+    await vi.waitFor(() => expect(review.loadError).toBe("gh: timed out"));
+
+    await review.retryLoad();
+    expect(review.loadError).toBeNull();
+    expect(review.detail?.headSha).toBe("head1");
+
+    mocked.reviewReply.mockRejectedValueOnce(new Error("thread is gone"));
+    expect(await review.write(() => commands.reviewReply(REPO, PR, 10, "Hi"), "thread:T1")).toBe(false);
+    expect(review.error).toBe("thread is gone");
+    review.dismissError();
+    expect(review.error).toBeNull();
   });
 });
