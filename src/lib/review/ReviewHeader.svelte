@@ -110,8 +110,9 @@
 
 <header bind:offsetHeight={height} class="flex shrink-0 flex-col gap-2.5 border-b border-surface-200-800 px-5 py-3">
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-    <!-- Where the PR is and what it is; the title truncates before the actions wrap. -->
-    <div class="flex min-w-64 flex-1 items-center gap-2">
+    <!-- Where the PR is and what it is. Only the title shrinks, and the
+         actions wrap below before it gets narrow. -->
+    <div class="flex min-w-64 flex-[1_1_24rem] items-center gap-2 whitespace-nowrap *:shrink-0">
       {#if onBack}
         <button type="button" class="btn btn-sm hover:preset-tonal px-1 text-surface-500" onclick={onBack}>
           <ChevronLeft size={14} aria-hidden="true" />{backLabel}
@@ -121,7 +122,7 @@
         <span class="text-surface-500">/</span>
       {/if}
       {#if detail}
-        <h1 class="min-w-0 truncate text-sm leading-5 font-semibold" title={detail.summary.title}>
+        <h1 class="min-w-12 shrink! truncate text-sm leading-5 font-semibold" title={detail.summary.title}>
           {detail.summary.title}
         </h1>
         <span class="font-mono text-surface-500">#{number}</span>
