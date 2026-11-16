@@ -736,6 +736,9 @@
               />
             {:else if tab === "checks"}
               <ChecksTab
+                {repoDir}
+                {number}
+                headSha={detail.headSha}
                 checks={detail.checks}
                 logs={checkLogs}
                 {busy}
