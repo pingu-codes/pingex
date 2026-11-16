@@ -72,6 +72,9 @@ export const READS = {
   reviewStackOverview: LOCAL,
   reviewRestackPlan: GITHUB,
   reviewPrsBehind: GITHUB,
+  reviewChecks: GITHUB,
+  // A repository setting, cached in the backend too: rarely changes.
+  reviewMergeOptions: { fresh: 5 * MINUTE, expire: 30 * MINUTE, kind: "github", repoArg: 0 },
   reviewDiff: BY_SHA,
   // The Changes page. Its overview is keyed by thread id; a running agent's
   // edits, a finished turn and window focus all mark it stale.

@@ -380,6 +380,14 @@ impl ReviewDesk {
         .await
     }
 
+    /// `prs_behind` for one PR, as its detail reports it. Blocking.
+    pub(super) fn behind_one(&self, input: &PrBaseInput) -> Option<i64> {
+        self.ensure_head_shas(&[(input.number, input.head_sha.as_str())])
+            .ok()?;
+        let onto = self.ensure_base(&input.base_ref, &input.base_sha).ok()?;
+        git::count_between(&self.host, self.dir(), &input.head_sha, &onto).ok()
+    }
+
     /// What restacking (from `from` up, or the whole stack) would do.
     pub(crate) async fn restack_plan(
         &self,

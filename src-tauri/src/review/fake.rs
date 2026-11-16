@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::github::describe_account;
-use super::provider::{GitHubProvider, LocalStack};
+use super::provider::{GitHubProvider, LocalStack, STALE_HEAD};
 use super::types::{
-    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxPr, InboxRead, MergeRequest, NewPr,
-    PrDetail, PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
+    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxPr, InboxRead, MergeOptions,
+    MergeRequest, NewPr, PrCheck, PrDetail, PrEdit, PrSummary, RepositoryAccount, ReviewRequests,
+    ReviewSubmission, Reviewer, StackListing,
 };
 
 /// One write the fake received.
@@ -29,6 +30,11 @@ pub(crate) enum Sent {
         body: String,
     },
     ResolveThread(String),
+    UnresolveThread(String),
+    EditReviewBody {
+        review_id: String,
+        body: String,
+    },
     EditComment {
         comment: CommentRef,
         body: String,
@@ -39,6 +45,21 @@ pub(crate) enum Sent {
         request: MergeRequest,
     },
     Close(i64),
+    Reopen(i64),
+    ConvertToDraft(i64),
+    UpdateBranch {
+        number: i64,
+        head_sha: String,
+    },
+    EditPr {
+        number: i64,
+        edit: PrEdit,
+    },
+    SetReviewers {
+        number: i64,
+        add: Vec<Reviewer>,
+        remove: Vec<Reviewer>,
+    },
     Retarget {
         number: i64,
         base: String,
@@ -82,9 +103,14 @@ struct State {
     /// Signed in alongside `viewer`.
     other_logins: Vec<String>,
     prs: Vec<InboxPr>,
+    /// Closed, not merged: they can be reopened.
+    closed: Vec<InboxPr>,
     details: HashMap<i64, PrDetail>,
     stacks: StackListing,
     check_logs: HashMap<i64, Vec<CheckLog>>,
+    checks: HashMap<i64, Vec<PrCheck>>,
+    /// Every method allowed, merge first, until a test says otherwise.
+    merge_options: Option<MergeOptions>,
     repositories: Vec<GitHubRepo>,
     review_requests: Vec<ReviewRequests>,
     sent: Vec<Sent>,
@@ -93,6 +119,18 @@ struct State {
     /// `merge_on_push` turned the rule on.
     remote: Option<PathBuf>,
     merged_by_push: Vec<i64>,
+}
+
+impl State {
+    fn set_detail_state(&mut self, number: i64, state: &str) {
+        if let Some(detail) = self.details.get_mut(&number) {
+            detail.summary.state = state.to_string();
+        }
+    }
+
+    fn open_pr_mut(&mut self, number: i64) -> Option<&mut InboxPr> {
+        self.prs.iter_mut().find(|pr| pr.number == number)
+    }
 }
 
 /// GitHub for one repository, `slug`.
@@ -137,9 +175,22 @@ impl FakeGitHub {
         state.prs.push(pr);
     }
 
-    /// Close a PR: it leaves the inbox.
+    /// Close a PR: it leaves the inbox, and can be reopened.
     pub(crate) fn close_pr(&self, number: i64) {
-        self.state().prs.retain(|pr| pr.number != number);
+        let mut state = self.state();
+        if let Some(index) = state.prs.iter().position(|pr| pr.number == number) {
+            let pr = state.prs.remove(index);
+            state.closed.push(pr);
+        }
+        state.set_detail_state(number, "CLOSED");
+    }
+
+    pub(crate) fn put_checks(&self, number: i64, checks: Vec<PrCheck>) {
+        self.state().checks.insert(number, checks);
+    }
+
+    pub(crate) fn put_merge_options(&self, options: MergeOptions) {
+        self.state().merge_options = Some(options);
     }
 
     pub(crate) fn put_detail(&self, number: i64, detail: PrDetail) {
@@ -332,6 +383,24 @@ impl GitHubProvider for FakeGitHub {
         }
     }
 
+    fn checks(&self, number: i64) -> Result<Vec<PrCheck>, String> {
+        Ok(self
+            .state()
+            .checks
+            .get(&number)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn merge_options(&self) -> Result<MergeOptions, String> {
+        Ok(self.state().merge_options.clone().unwrap_or(MergeOptions {
+            merge_commit: true,
+            squash: true,
+            rebase: true,
+            ..MergeOptions::default()
+        }))
+    }
+
     fn failed_check_logs(&self, number: i64) -> Result<Vec<CheckLog>, String> {
         Ok(self
             .state()
@@ -362,6 +431,17 @@ impl GitHubProvider for FakeGitHub {
         self.record(Sent::ResolveThread(thread_id.to_string()))
     }
 
+    fn unresolve_thread(&self, thread_id: &str) -> Result<(), String> {
+        self.record(Sent::UnresolveThread(thread_id.to_string()))
+    }
+
+    fn edit_review_body(&self, review_id: &str, body: &str) -> Result<(), String> {
+        self.record(Sent::EditReviewBody {
+            review_id: review_id.to_string(),
+            body: body.to_string(),
+        })
+    }
+
     fn edit_comment(&self, comment: CommentRef, body: &str) -> Result<(), String> {
         self.record(Sent::EditComment {
             comment,
@@ -379,7 +459,9 @@ impl GitHubProvider for FakeGitHub {
             number,
             request: request.clone(),
         })?;
-        self.close_pr(number);
+        let mut state = self.state();
+        state.prs.retain(|pr| pr.number != number);
+        state.set_detail_state(number, "MERGED");
         Ok(())
     }
 
@@ -387,6 +469,100 @@ impl GitHubProvider for FakeGitHub {
         self.require_pr(number)?;
         self.record(Sent::Close(number))?;
         self.close_pr(number);
+        Ok(())
+    }
+
+    fn reopen(&self, number: i64) -> Result<(), String> {
+        let mut state = self.state();
+        let index = state
+            .closed
+            .iter()
+            .position(|pr| pr.number == number)
+            .ok_or_else(|| "That pull request is not closed".to_string())?;
+        let pr = state.closed.remove(index);
+        state.prs.push(pr);
+        state.set_detail_state(number, "OPEN");
+        drop(state);
+        self.record(Sent::Reopen(number))
+    }
+
+    fn convert_to_draft(&self, number: i64) -> Result<(), String> {
+        self.require_pr(number)?;
+        self.record(Sent::ConvertToDraft(number))?;
+        let mut state = self.state();
+        if let Some(pr) = state.open_pr_mut(number) {
+            pr.is_draft = true;
+        }
+        if let Some(detail) = state.details.get_mut(&number) {
+            detail.summary.is_draft = true;
+        }
+        Ok(())
+    }
+
+    fn update_branch(&self, number: i64, head_sha: &str) -> Result<(), String> {
+        self.require_pr(number)?;
+        let head = self
+            .state()
+            .open_pr_mut(number)
+            .map(|pr| pr.head_sha.clone())
+            .unwrap_or_default();
+        if head != head_sha {
+            return Err(STALE_HEAD.to_string());
+        }
+        self.record(Sent::UpdateBranch {
+            number,
+            head_sha: head_sha.to_string(),
+        })
+    }
+
+    fn edit_pr(&self, number: i64, edit: &PrEdit) -> Result<(), String> {
+        self.require_pr(number)?;
+        self.record(Sent::EditPr {
+            number,
+            edit: edit.clone(),
+        })?;
+        let mut state = self.state();
+        if let (Some(pr), Some(title)) = (state.open_pr_mut(number), &edit.title) {
+            pr.title = title.clone();
+        }
+        if let Some(detail) = state.details.get_mut(&number) {
+            if let Some(title) = &edit.title {
+                detail.summary.title = title.clone();
+            }
+            if let Some(body) = &edit.body {
+                detail.body = body.clone();
+            }
+        }
+        Ok(())
+    }
+
+    fn set_reviewers(
+        &self,
+        number: i64,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), String> {
+        self.require_pr(number)?;
+        self.record(Sent::SetReviewers {
+            number,
+            add: add.to_vec(),
+            remove: remove.to_vec(),
+        })?;
+        let change = |requests: &mut Vec<String>| {
+            requests.retain(|login| !remove.iter().any(|gone| &gone.login == login));
+            for asked in add {
+                if !requests.contains(&asked.login) {
+                    requests.push(asked.login.clone());
+                }
+            }
+        };
+        let mut state = self.state();
+        if let Some(pr) = state.open_pr_mut(number) {
+            change(&mut pr.review_requests);
+        }
+        if let Some(detail) = state.details.get_mut(&number) {
+            change(&mut detail.review_requests);
+        }
         Ok(())
     }
 
@@ -405,8 +581,12 @@ impl GitHubProvider for FakeGitHub {
     fn mark_ready(&self, number: i64) -> Result<(), String> {
         self.require_pr(number)?;
         self.record(Sent::MarkReady(number))?;
-        if let Some(pr) = self.state().prs.iter_mut().find(|pr| pr.number == number) {
+        let mut state = self.state();
+        if let Some(pr) = state.open_pr_mut(number) {
             pr.is_draft = false;
+        }
+        if let Some(detail) = state.details.get_mut(&number) {
+            detail.summary.is_draft = false;
         }
         Ok(())
     }

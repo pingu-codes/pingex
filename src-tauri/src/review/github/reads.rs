@@ -15,7 +15,7 @@ const PR_LIST_FIELDS: &str =
     "number,title,author,state,isDraft,baseRefName,headRefName,updatedAt,url";
 const PR_VIEW_FIELDS: &str = "number,title,author,state,isDraft,baseRefName,headRefName,\
     updatedAt,url,body,headRefOid,baseRefOid,commits,comments,reviews,statusCheckRollup,\
-    headRepository,headRepositoryOwner,maintainerCanModify";
+    headRepository,headRepositoryOwner,maintainerCanModify,reviewDecision,reviewRequests";
 
 /// Paginated on `reviewThreads` (see `gh_graphql`); a thread's first 100
 /// comments are plenty for display. `diffSide` lives on the thread: GitHub
@@ -74,6 +74,7 @@ pub(crate) fn fetch_pr_detail(gh: &Gh<'_>, number: i64) -> Result<PrDetail, Stri
         .map_err(|_| "Could not parse the pull request".to_string())?;
     let parsed = parse_pr_view(&view_json);
 
+    let mut read_warnings = Vec::new();
     let files_output = run_gh(
         gh,
         &[
@@ -82,17 +83,33 @@ pub(crate) fn fetch_pr_detail(gh: &Gh<'_>, number: i64) -> Result<PrDetail, Stri
             &format!("repos/{{owner}}/{{repo}}/pulls/{number}/files"),
         ],
         READ_TIMEOUT,
-    )?;
-    let (files, files_truncated) = if files_output.ok {
+    );
+    let (files, files_truncated) = match files_output {
         // `--paginate` concatenates JSON arrays; join them into one array.
-        let merged = merge_paginated_arrays(&files_output.stdout);
-        parse_files(&merged)
-    } else {
-        (Vec::new(), false)
+        Ok(output) if output.ok => parse_files(&merge_paginated_arrays(&output.stdout)),
+        Ok(output) => {
+            read_warnings.push(files_warning(&redact_gh_error(
+                "GitHub did not answer",
+                &output,
+            )));
+            (Vec::new(), false)
+        }
+        Err(error) => {
+            read_warnings.push(files_warning(&error));
+            (Vec::new(), false)
+        }
     };
 
     let mut comments = parsed.conversation;
-    comments.extend(fetch_review_threads(gh, number));
+    match fetch_review_threads(gh, number) {
+        Ok(threads) => comments.extend(threads),
+        Err(error) => {
+            eprintln!("could not read review threads for PR #{number}: {error}");
+            read_warnings.push(format!(
+                "The review threads could not be read ({error}), so inline comments are missing."
+            ));
+        }
+    }
 
     Ok(PrDetail {
         summary: parsed.summary,
@@ -105,29 +122,31 @@ pub(crate) fn fetch_pr_detail(gh: &Gh<'_>, number: i64) -> Result<PrDetail, Stri
         reviews: parsed.reviews,
         checks: parsed.checks,
         files_truncated,
+        review_decision: parsed.review_decision,
+        review_requests: parsed.review_requests,
+        // Counted in the clone by the desk.
+        behind_by: None,
+        read_warnings,
     })
 }
 
-/// Inline review threads, which the `pr view` JSON does not carry. Best-effort:
-/// a failure leaves the PR without inline comments rather than failing the
-/// whole read, so it is logged rather than lost.
-fn fetch_review_threads(gh: &Gh<'_>, number: i64) -> Vec<PrComment> {
-    let Ok((owner, name)) = super::inbox::repo_slug(gh) else {
-        return Vec::new();
-    };
+fn files_warning(error: &str) -> String {
+    format!("The changed files could not be read ({error}).")
+}
+
+/// Inline review threads, which the `pr view` JSON does not carry. A failure
+/// leaves the PR without inline comments rather than failing the whole read;
+/// the caller says so in `read_warnings`.
+fn fetch_review_threads(gh: &Gh<'_>, number: i64) -> Result<Vec<PrComment>, String> {
+    let (owner, name) = super::inbox::repo_slug(gh)?;
     let vars = [
         ("owner", GqlVar::Str(&owner)),
         ("repo", GqlVar::Str(&name)),
         ("number", GqlVar::Int(number)),
     ];
     // Up to 1,000 threads.
-    match gh_graphql(gh, REVIEW_THREADS_QUERY, &vars, 10) {
-        Ok(read) => read.pages.iter().flat_map(parse_review_threads).collect(),
-        Err(error) => {
-            eprintln!("could not read review threads for PR #{number}: {error}");
-            Vec::new()
-        }
-    }
+    let read = gh_graphql(gh, REVIEW_THREADS_QUERY, &vars, 10)?;
+    Ok(read.pages.iter().flat_map(parse_review_threads).collect())
 }
 
 /// `gh api --paginate` emits one JSON array per page, concatenated. Flatten them

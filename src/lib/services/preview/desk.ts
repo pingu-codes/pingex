@@ -27,8 +27,10 @@ import type {
   InboxEvent,
   InboxPr,
   KnownClone,
+  MergeOptions,
   NeedsMe,
   PendingReview,
+  PrCheck,
   PrCheckout,
   PrComment,
   PrDetail,
@@ -44,7 +46,7 @@ import type {
 } from "$lib/types";
 import type { DeskCommands } from "./commands";
 import { demoDesk } from "./demoDesk";
-import { largeDiffFiles, NO_ANCHOR, prDetail, prSummary, worktreeEntry } from "./factories";
+import { largeDiffFiles, NO_ANCHOR, prChecks, prDetail, prSummary, worktreeEntry } from "./factories";
 import { previewWorktrees } from "./fixtures";
 
 // --- what a seed states -------------------------------------------------------
@@ -90,6 +92,12 @@ export type RepositorySeed = {
   commitsSinceMyReview?: Record<number, number>;
   /** How far PRs in no stack are behind their base. */
   behind?: Record<number, number>;
+  /** Closed, unmerged PRs, which Reopen brings back to the inbox. */
+  closed?: InboxPr[];
+  /** A PR's checks; a PR without them gets `prChecks(pr)`, from its rollup. */
+  checks?: Record<number, PrCheck[]>;
+  /** Every method, merge first, when not given. */
+  mergeOptions?: MergeOptions;
 };
 
 export type DeskSeed = {
@@ -131,6 +139,10 @@ export type RepoData = {
   muted: Map<number, string>;
   commitsSinceMyReview: Map<number, number>;
   behind: Map<number, number>;
+  /** Closed, unmerged PRs by number, for Reopen. */
+  closed: Map<number, InboxPr>;
+  checks: Map<number, PrCheck[]>;
+  mergeOptions: MergeOptions;
 };
 
 export type DeskState = {
@@ -338,6 +350,9 @@ function repoData(entry: RepositorySeed, viewer: string): RepoData {
     muted: new Map(),
     commitsSinceMyReview: toMap(entry.commitsSinceMyReview),
     behind: toMap(entry.behind),
+    closed: new Map((entry.closed ?? []).map((pr) => [pr.number, pr])),
+    checks: new Map(Object.entries(entry.checks ?? {}).map(([number, checks]) => [Number(number), checks])),
+    mergeOptions: entry.mergeOptions ?? { mergeCommit: true, squash: true, rebase: true, defaultMethod: "merge" },
   };
 }
 
@@ -379,9 +394,12 @@ export function deskStacks(repoDir: string): StackListing {
   return structuredClone(liveRepo(repoDir).stacks);
 }
 
-/** A PR's detail: its own when the seed has one, else one made from its row. */
+/** A PR's detail: its own when the seed has one, else one made from its row.
+ *  An open PR in no stack is as far behind its base as the seed says. */
 export function deskPrDetail(repoDir: string, number: number): PrDetail {
+  const data = liveRepo(repoDir);
   const detail = structuredClone(liveDetail(repoDir, number));
+  if (detail.summary.state === "OPEN" && data.behind.has(number)) detail.behindBy = data.behind.get(number) ?? null;
   const large = largeDiffShape();
   if (large) detail.files = largeDiffFiles(large.files, large.lines);
   return detail;
@@ -392,12 +410,36 @@ function liveDetail(repoDir: string, number: number): PrDetail {
   const data = liveRepo(repoDir);
   let detail = data.details.get(number);
   if (!detail) {
-    const pr = data.inbox.prs.find((candidate) => candidate.number === number);
+    const pr = data.inbox.prs.find((candidate) => candidate.number === number) ?? data.closed.get(number);
     if (!pr) throw new Error(`#${number} is not an open pull request`);
-    detail = prDetail(pr);
+    detail = prDetail(pr, data.closed.has(number) ? { summary: { ...prSummary(pr), state: "CLOSED" } } : {});
     data.details.set(number, detail);
   }
   return detail;
+}
+
+/** The open PR `number`'s inbox row, which a PR write needs. */
+function openPr(repoDir: string, number: number): InboxPr {
+  const pr = liveRepo(repoDir).inbox.prs.find((candidate) => candidate.number === number);
+  if (!pr) throw new Error("That pull request could not be found");
+  return pr;
+}
+
+/** PR `number` leaves the inbox as GitHub's open list drops it: merged, or
+ *  closed (kept for Reopen). Its stack lists it closed. */
+function endPr(repoDir: string, number: number, how: "MERGED" | "CLOSED") {
+  const data = liveRepo(repoDir);
+  const pr = openPr(repoDir, number);
+  liveDetail(repoDir, number).summary.state = how;
+  data.inbox.prs = data.inbox.prs.filter((candidate) => candidate.number !== number);
+  if (how === "CLOSED") data.closed.set(number, pr);
+  for (const stack of data.stacks.stacks) {
+    for (const entry of stack.prs) {
+      if (entry.number !== number) continue;
+      entry.state = "closed";
+      entry.merged = how === "MERGED";
+    }
+  }
 }
 
 /** `?largeDiff=<files>x<lines>` in the preview's URL replaces every PR's
@@ -631,6 +673,26 @@ export const deskCommands = {
     }
     throw new Error("That review thread is gone");
   },
+  reviewUnresolveThread(repoDir, threadId) {
+    const data = liveRepo(repoDir);
+    for (const [number, detail] of data.details) {
+      const thread = detail.comments.filter((entry) => entry.threadId === threadId);
+      if (thread.length === 0) continue;
+      for (const entry of thread) entry.isResolved = false;
+      recountThreads(repoDir, number);
+      return null;
+    }
+    throw new Error("That review thread is gone");
+  },
+  reviewEditReviewBody(repoDir, reviewId, body) {
+    for (const detail of liveRepo(repoDir).details.values()) {
+      const review = detail.reviews.find((entry) => entry.id === reviewId);
+      if (!review) continue;
+      review.body = body;
+      return null;
+    }
+    throw new Error("That review is gone");
+  },
   reviewEditComment(repoDir, ref, body) {
     const { detail, index } = findComment(repoDir, ref);
     detail.comments[index] = { ...detail.comments[index], body };
@@ -641,6 +703,78 @@ export const deskCommands = {
     detail.comments.splice(index, 1);
     return null;
   },
+
+  // --- the PR itself ---
+  reviewMerge(repoDir, number, request) {
+    const pr = openPr(repoDir, number);
+    if (request.headSha && request.headSha !== pr.headSha)
+      throw new Error("Head branch was modified. Review and try the merge again.");
+    endPr(repoDir, number, "MERGED");
+    return null;
+  },
+  reviewClose(repoDir, number) {
+    endPr(repoDir, number, "CLOSED");
+    return null;
+  },
+  reviewReopen(repoDir, number) {
+    const data = liveRepo(repoDir);
+    const pr = data.closed.get(number);
+    if (!pr) throw new Error("That pull request is not closed");
+    data.closed.delete(number);
+    data.inbox.prs.push(pr);
+    liveDetail(repoDir, number).summary.state = "OPEN";
+    for (const stack of data.stacks.stacks) {
+      for (const entry of stack.prs) if (entry.number === number) entry.state = "open";
+    }
+    return null;
+  },
+  reviewMarkReady(repoDir, number) {
+    openPr(repoDir, number).isDraft = false;
+    liveDetail(repoDir, number).summary.isDraft = false;
+    return null;
+  },
+  reviewConvertToDraft(repoDir, number) {
+    openPr(repoDir, number).isDraft = true;
+    liveDetail(repoDir, number).summary.isDraft = true;
+    return null;
+  },
+  reviewUpdateBranch(repoDir, number, headSha) {
+    const pr = openPr(repoDir, number);
+    if (pr.headSha !== headSha)
+      throw new Error("The pull request has new commits since you read it. Reload it and try again");
+    liveRepo(repoDir).behind.set(number, 0);
+    liveDetail(repoDir, number).behindBy = 0;
+    return null;
+  },
+  reviewEditPr(repoDir, number, edit) {
+    const pr = openPr(repoDir, number);
+    const detail = liveDetail(repoDir, number);
+    if (edit.title != null) {
+      if (!edit.title.trim()) throw new Error("A pull request needs a title");
+      pr.title = edit.title;
+      detail.summary.title = edit.title;
+    }
+    if (edit.body != null) detail.body = edit.body;
+    return null;
+  },
+  reviewSetReviewers(repoDir, number, add, remove) {
+    const pr = openPr(repoDir, number);
+    const detail = liveDetail(repoDir, number);
+    const gone = new Set(remove.map((reviewer) => reviewer.login));
+    const asked = [...pr.reviewRequests.filter((login) => !gone.has(login))];
+    for (const reviewer of add) if (!asked.includes(reviewer.login)) asked.push(reviewer.login);
+    pr.reviewRequests = asked;
+    detail.reviewRequests = [...asked];
+    return null;
+  },
+  reviewChecks(repoDir, number) {
+    const data = liveRepo(repoDir);
+    const seeded = data.checks.get(number);
+    if (seeded) return structuredClone(seeded);
+    const pr = data.inbox.prs.find((candidate) => candidate.number === number) ?? data.closed.get(number);
+    return pr ? prChecks(pr) : [];
+  },
+  reviewMergeOptions: (repoDir) => structuredClone(liveRepo(repoDir).mergeOptions),
 
   reviewViewedFiles(repoDir, number, files: FileBlob[]) {
     const marks = state.viewedMarks.get(prKey(repoDir, number));

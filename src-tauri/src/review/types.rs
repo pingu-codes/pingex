@@ -164,6 +164,69 @@ pub(crate) struct PrDetail {
     pub(crate) checks: Option<ChecksSummary>,
     /// True when the changed-file list was capped at `MAX_FILES`.
     pub(crate) files_truncated: bool,
+    /// `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or none, as
+    /// `InboxPr::review_decision`.
+    pub(crate) review_decision: Option<String>,
+    /// Logins and team slugs asked to review, as `InboxPr::review_requests`.
+    pub(crate) review_requests: Vec<String>,
+    /// Commits on the base tip that the head lacks, counted in the clone
+    /// (GitHub's `mergeStateStatus` is not asked for; see ADR 0004). `None`
+    /// when the PR is not open or its commits cannot be read here.
+    pub(crate) behind_by: Option<i64>,
+    /// Parts of the PR that could not be read (its changed files, its review
+    /// threads), each a sentence to show. The rest of the PR is still there.
+    pub(crate) read_warnings: Vec<String>,
+}
+
+/// One check at a PR's head, as the Checks tab lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrCheck {
+    pub(crate) name: String,
+    /// The workflow a GitHub Actions job belongs to; `None` for other CI.
+    pub(crate) workflow: Option<String>,
+    /// `pass`, `fail`, `pending`, `skipping` or `cancel`.
+    pub(crate) bucket: String,
+    /// The provider's own state, e.g. `SUCCESS`, `FAILURE`, `IN_PROGRESS`.
+    pub(crate) state: String,
+    pub(crate) description: Option<String>,
+    /// Where the check's details are.
+    pub(crate) link: Option<String>,
+    /// RFC 3339; `None` until it starts.
+    pub(crate) started_at: Option<String>,
+    /// RFC 3339; `None` until it finishes.
+    pub(crate) completed_at: Option<String>,
+}
+
+/// The merge methods a repository allows, and the one GitHub offers first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MergeOptions {
+    pub(crate) merge_commit: bool,
+    pub(crate) squash: bool,
+    pub(crate) rebase: bool,
+    /// The viewer's default for this repository: the method they last used,
+    /// or the first one allowed.
+    pub(crate) default_method: MergeMethod,
+}
+
+/// A change to a PR's title and description; a field left `None` stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrEdit {
+    #[serde(default)]
+    pub(crate) title: Option<String>,
+    #[serde(default)]
+    pub(crate) body: Option<String>,
+}
+
+/// Someone to ask for, or stop asking for, a review: an account's login or a
+/// team's slug.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Reviewer {
+    pub(crate) login: String,
+    pub(crate) is_team: bool,
 }
 
 /// One pending inline comment to attach to a submitted review.

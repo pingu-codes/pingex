@@ -11,8 +11,8 @@ use super::pending::PendingReview;
 use super::repository::{FolderFacts, KnownClone, Repository};
 use super::types::{
     ChangesSince, CheckLog, CommentRef, FetchedPr, FileBlob, GitHubAccount, GitHubRepo, Inbox,
-    MergeRequest, PrDetail, PrFileContents, PrSummary, RepositoryAccount, ReviewRequests, ShaDiff,
-    StackListing,
+    MergeOptions, MergeRequest, PrCheck, PrDetail, PrEdit, PrFileContents, PrSummary,
+    RepositoryAccount, ReviewRequests, Reviewer, ShaDiff, StackListing,
 };
 use crate::storage::RepositorySettings;
 use crate::util::host::Host;
@@ -84,6 +84,34 @@ pub(crate) async fn review_resolve_thread(
 ) -> Result<(), String> {
     desk(&window, &state, repo_dir)
         .resolve_thread(thread_id)
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_unresolve_thread(
+    repo_dir: String,
+    thread_id: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir)
+        .unresolve_thread(thread_id)
+        .await
+}
+
+/// Replace the summary of a submitted review; `review_id` is `PrReview::id`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_edit_review_body(
+    repo_dir: String,
+    review_id: String,
+    body: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir)
+        .edit_review_body(review_id, body)
         .await
 }
 
@@ -270,6 +298,76 @@ pub(crate) async fn review_close(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn review_reopen(
+    repo_dir: String,
+    number: i64,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir).reopen(number).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_convert_to_draft(
+    repo_dir: String,
+    number: i64,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir)
+        .convert_to_draft(number)
+        .await
+}
+
+/// Merge the base into PR `number`'s head on GitHub. Refused when the head is
+/// no longer `head_sha`; GitHub does the merge after answering, so re-read the
+/// PR a moment later.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_update_branch(
+    repo_dir: String,
+    number: i64,
+    head_sha: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir)
+        .update_branch(number, head_sha)
+        .await
+}
+
+/// Change PR `number`'s title or description.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_edit_pr(
+    repo_dir: String,
+    number: i64,
+    edit: PrEdit,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir).edit_pr(number, edit).await
+}
+
+/// Ask `add` to review PR `number` and stop asking `remove`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_set_reviewers(
+    repo_dir: String,
+    number: i64,
+    add: Vec<Reviewer>,
+    remove: Vec<Reviewer>,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    desk(&window, &state, repo_dir)
+        .set_reviewers(number, add, remove)
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn review_retarget(
     repo_dir: String,
     number: i64,
@@ -302,6 +400,29 @@ pub(crate) async fn review_check_logs(
     desk(&window, &state, repo_dir)
         .failed_check_logs(number)
         .await
+}
+
+/// Every check at PR `number`'s head.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_checks(
+    repo_dir: String,
+    number: i64,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<PrCheck>, String> {
+    desk(&window, &state, repo_dir).checks(number).await
+}
+
+/// The merge methods the repository allows, with the viewer's default.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_merge_options(
+    repo_dir: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<MergeOptions, String> {
+    desk(&window, &state, repo_dir).merge_options().await
 }
 
 #[tauri::command]

@@ -18,9 +18,14 @@
 //! `GhCli`, and in `FakeGitHub` (with a `Sent` variant for a write).
 
 use super::types::{
-    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeRequest, NewPr, PrDetail,
-    PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
+    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeOptions, MergeRequest, NewPr,
+    PrCheck, PrDetail, PrEdit, PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission,
+    Reviewer, StackListing,
 };
+
+/// Why `update_branch` refused: the PR's head moved since it was read.
+pub(crate) const STALE_HEAD: &str =
+    "The pull request has new commits since you read it. Reload it and try again";
 
 /// The stack a worktree holds, for the provider's local stack tool to track.
 pub(crate) struct LocalStack<'a> {
@@ -67,6 +72,10 @@ pub(crate) trait GitHubProvider: Send + Sync {
     fn stacks(&self) -> Result<StackListing, String>;
     /// The logs of the PR's failing checks at its head.
     fn failed_check_logs(&self, number: i64) -> Result<Vec<CheckLog>, String>;
+    /// Every check at the PR's head.
+    fn checks(&self, number: i64) -> Result<Vec<PrCheck>, String>;
+    /// The merge methods the repository allows and the viewer's default.
+    fn merge_options(&self) -> Result<MergeOptions, String>;
 
     // --- Local ---
 
@@ -82,6 +91,9 @@ pub(crate) trait GitHubProvider: Send + Sync {
     /// Reply in the thread of inline comment `comment_id`, at once.
     fn reply(&self, number: i64, comment_id: i64, body: &str) -> Result<(), String>;
     fn resolve_thread(&self, thread_id: &str) -> Result<(), String>;
+    fn unresolve_thread(&self, thread_id: &str) -> Result<(), String>;
+    /// Replace the summary of submitted review `review_id` (its node id).
+    fn edit_review_body(&self, review_id: &str, body: &str) -> Result<(), String>;
     fn edit_comment(&self, comment: CommentRef, body: &str) -> Result<(), String>;
     fn delete_comment(&self, comment: CommentRef) -> Result<(), String>;
 
@@ -89,6 +101,21 @@ pub(crate) trait GitHubProvider: Send + Sync {
 
     fn merge(&self, number: i64, request: &MergeRequest) -> Result<(), String>;
     fn close(&self, number: i64) -> Result<(), String>;
+    fn reopen(&self, number: i64) -> Result<(), String>;
+    /// Put the PR back in draft.
+    fn convert_to_draft(&self, number: i64) -> Result<(), String>;
+    /// Bring the base's new commits into the head, on the provider. Refused
+    /// when the head is no longer `head_sha`.
+    fn update_branch(&self, number: i64, head_sha: &str) -> Result<(), String>;
+    /// Change the PR's title or description.
+    fn edit_pr(&self, number: i64, edit: &PrEdit) -> Result<(), String>;
+    /// Ask `add` for a review and stop asking `remove`.
+    fn set_reviewers(
+        &self,
+        number: i64,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), String>;
     /// Change the git branch the PR merges into.
     fn retarget(&self, number: i64, base: &str) -> Result<(), String>;
     /// Take the PR out of draft.

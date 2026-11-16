@@ -1,7 +1,7 @@
 //! The production GitHub provider: the `gh` CLI.
 //!
 //! `run` spawns `gh` (argument arrays, bounded timeouts, redacted errors).
-//! `parse`, `inbox`, `stacks`, `checks` and `repos` translate `gh` JSON into
+//! `parse`, `inbox`, `stacks`, `checks`, `merge_options` and `repos` translate `gh` JSON into
 //! the provider-neutral types and are tested against recorded JSON; `reads`
 //! and `writes` hold the invocations. `account` chooses which signed-in
 //! account a repository's commands run as. Only `GhCli` is used from outside.
@@ -9,6 +9,7 @@
 mod account;
 mod checks;
 pub(crate) mod inbox;
+mod merge_options;
 mod parse;
 mod reads;
 mod repos;
@@ -28,8 +29,9 @@ use self::account::Scope;
 use self::run::Gh;
 use super::provider::{GitHubProvider, LocalStack};
 use super::types::{
-    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeRequest, NewPr, PrDetail,
-    PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
+    CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeOptions, MergeRequest, NewPr,
+    PrCheck, PrDetail, PrEdit, PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission,
+    Reviewer, StackListing,
 };
 use crate::util::host::Host;
 
@@ -132,6 +134,14 @@ impl GitHubProvider for GhCli {
         checks::failed_check_logs(&self.gh()?, &self.repo()?, number)
     }
 
+    fn checks(&self, number: i64) -> Result<Vec<PrCheck>, String> {
+        checks::pr_checks(&self.gh()?, &self.repo()?, number)
+    }
+
+    fn merge_options(&self) -> Result<MergeOptions, String> {
+        merge_options::merge_options(&self.gh()?)
+    }
+
     fn track_stack_locally(&self, stack: &LocalStack<'_>) -> Result<bool, String> {
         stack_tracking::track_stack(&self.gh()?, stack)
     }
@@ -148,6 +158,14 @@ impl GitHubProvider for GhCli {
         writes::resolve_thread(&self.gh()?, thread_id)
     }
 
+    fn unresolve_thread(&self, thread_id: &str) -> Result<(), String> {
+        writes::unresolve_thread(&self.gh()?, thread_id)
+    }
+
+    fn edit_review_body(&self, review_id: &str, body: &str) -> Result<(), String> {
+        writes::edit_review_body(&self.gh()?, review_id, body)
+    }
+
     fn edit_comment(&self, comment: CommentRef, body: &str) -> Result<(), String> {
         writes::edit_comment(&self.gh()?, &self.repo()?, comment, body)
     }
@@ -162,6 +180,31 @@ impl GitHubProvider for GhCli {
 
     fn close(&self, number: i64) -> Result<(), String> {
         writes::close(&self.gh()?, &self.repo()?, number)
+    }
+
+    fn reopen(&self, number: i64) -> Result<(), String> {
+        writes::reopen(&self.gh()?, &self.repo()?, number)
+    }
+
+    fn convert_to_draft(&self, number: i64) -> Result<(), String> {
+        writes::convert_to_draft(&self.gh()?, &self.repo()?, number)
+    }
+
+    fn update_branch(&self, number: i64, head_sha: &str) -> Result<(), String> {
+        writes::update_branch(&self.gh()?, &self.repo()?, number, head_sha)
+    }
+
+    fn edit_pr(&self, number: i64, edit: &PrEdit) -> Result<(), String> {
+        writes::edit_pr(&self.gh()?, &self.repo()?, number, edit)
+    }
+
+    fn set_reviewers(
+        &self,
+        number: i64,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), String> {
+        writes::set_reviewers(&self.gh()?, &self.repo()?, number, add, remove)
     }
 
     fn retarget(&self, number: i64, base: &str) -> Result<(), String> {

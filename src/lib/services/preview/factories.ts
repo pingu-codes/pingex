@@ -8,6 +8,7 @@ import type {
   AgentReview,
   DiffLine,
   InboxPr,
+  PrCheck,
   PrCheckout,
   PrComment,
   PrDetail,
@@ -242,6 +243,55 @@ export function prSummary(pr: InboxPr): PrSummary {
   };
 }
 
+/** One check as `review_checks` lists it. */
+export function prCheck(fields: Partial<PrCheck> & Pick<PrCheck, "name">): PrCheck {
+  return {
+    workflow: "CI",
+    bucket: "pass",
+    state: "SUCCESS",
+    description: null,
+    link: `https://github.com/example/actions/runs/1/job/${fields.name.length}`,
+    startedAt: "2026-11-05T09:50:00Z",
+    completedAt: "2026-11-05T09:53:20Z",
+    ...fields,
+  };
+}
+
+/** A believable mix of checks for `pr`, agreeing with its rollup
+ *  (`pr.checks`): a failing PR has one failing job, a pending one a job still
+ *  running, and every PR with checks has a skipped job and an outside status.
+ *  No rollup, no checks. */
+export function prChecks(pr: InboxPr): PrCheck[] {
+  if (pr.checks === null) return [];
+  const failing = pr.checks === "FAILURE" || pr.checks === "ERROR";
+  const pending = pr.checks === "PENDING" || pr.checks === "EXPECTED";
+  const running = { bucket: "pending", state: "IN_PROGRESS", completedAt: null } as const;
+  return [
+    prCheck({ name: "lint", completedAt: "2026-11-05T09:51:05Z" }),
+    prCheck(
+      failing
+        ? { name: "test (ubuntu-latest)", bucket: "fail", state: "FAILURE", completedAt: "2026-11-05T09:58:41Z" }
+        : { name: "test (ubuntu-latest)", completedAt: "2026-11-05T09:57:12Z" },
+    ),
+    prCheck({ name: "test (macos-latest)", ...(pending ? running : { completedAt: "2026-11-05T10:02:30Z" }) }),
+    prCheck({
+      name: "release",
+      workflow: "Release",
+      bucket: "skipping",
+      state: "SKIPPED",
+      completedAt: "2026-11-05T09:50:00Z",
+    }),
+    prCheck({
+      name: "deploy/preview",
+      workflow: null,
+      description: "Deployed to preview",
+      link: `https://deploys.example.com/${pr.number}`,
+      startedAt: null,
+      completedAt: null,
+    }),
+  ];
+}
+
 /** The detail page of `pr`: its summary, no commits, and `files`, `comments`
  *  and `reviews` as given (each inline comment anchored on its own diff). */
 export function prDetail(pr: InboxPr, overrides: Partial<PrDetail> = {}): PrDetail {
@@ -256,6 +306,10 @@ export function prDetail(pr: InboxPr, overrides: Partial<PrDetail> = {}): PrDeta
     reviews: [],
     checks: null,
     filesTruncated: false,
+    reviewDecision: pr.reviewDecision,
+    reviewRequests: [...pr.reviewRequests],
+    behindBy: null,
+    readWarnings: [],
     ...structuredClone(overrides),
   });
 }

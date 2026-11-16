@@ -1,0 +1,10 @@
+{
+  "data": {
+    "repository": {
+      "mergeCommitAllowed": false,
+      "squashMergeAllowed": true,
+      "rebaseMergeAllowed": true,
+      "viewerDefaultMergeMethod": "SQUASH"
+    }
+  }
+}

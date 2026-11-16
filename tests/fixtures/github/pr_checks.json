@@ -1,0 +1,52 @@
+[
+  {
+    "bucket": "pass",
+    "completedAt": "2026-11-12T09:14:52Z",
+    "description": "",
+    "link": "https://github.com/pingex/desk/actions/runs/18200001/job/51800001",
+    "name": "lint",
+    "startedAt": "2026-11-12T09:12:10Z",
+    "state": "SUCCESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "fail",
+    "completedAt": "2026-11-12T09:21:37Z",
+    "description": "",
+    "link": "https://github.com/pingex/desk/actions/runs/18200001/job/51800002",
+    "name": "test (ubuntu-latest)",
+    "startedAt": "2026-11-12T09:12:11Z",
+    "state": "FAILURE",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "pending",
+    "completedAt": "0001-01-01T00:00:00Z",
+    "description": "",
+    "link": "https://github.com/pingex/desk/actions/runs/18200001/job/51800003",
+    "name": "test (windows-latest)",
+    "startedAt": "2026-11-12T09:12:12Z",
+    "state": "IN_PROGRESS",
+    "workflow": "CI"
+  },
+  {
+    "bucket": "skipping",
+    "completedAt": "2026-11-12T09:12:09Z",
+    "description": "",
+    "link": "https://github.com/pingex/desk/actions/runs/18200002/job/51800010",
+    "name": "release",
+    "startedAt": "2026-11-12T09:12:09Z",
+    "state": "SKIPPED",
+    "workflow": "Release"
+  },
+  {
+    "bucket": "pass",
+    "completedAt": "0001-01-01T00:00:00Z",
+    "description": "Deployed to preview",
+    "link": "https://deploys.example.com/pingex/desk/412",
+    "name": "deploy/preview",
+    "startedAt": "0001-01-01T00:00:00Z",
+    "state": "SUCCESS",
+    "workflow": ""
+  }
+]

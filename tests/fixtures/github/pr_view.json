@@ -1,0 +1,89 @@
+{
+  "author": { "id": "MDQ6VXNlcjEwMDAx", "is_bot": false, "login": "jo-r", "name": "Jo R" },
+  "baseRefName": "main",
+  "baseRefOid": "4f2c9a0d1e7b3c5a8f6d2e1b0c9a8f7e6d5c4b3a",
+  "body": "Adds the Checks tab.\r\n\r\nCloses #398",
+  "comments": [
+    {
+      "id": "IC_kwDOLx1Abc6Qm3Zx",
+      "author": { "login": "mira-k" },
+      "authorAssociation": "MEMBER",
+      "body": "Could the tab keep the failing-job logs?",
+      "createdAt": "2026-11-11T16:02:44Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/pingex/desk/pull/412#issuecomment-2519000001",
+      "viewerDidAuthor": false
+    }
+  ],
+  "commits": [
+    {
+      "authoredDate": "2026-11-11T14:20:00Z",
+      "authors": [{ "email": "jo@example.com", "id": "MDQ6VXNlcjEwMDAx", "login": "jo-r", "name": "Jo R" }],
+      "committedDate": "2026-11-11T14:20:00Z",
+      "messageBody": "",
+      "messageHeadline": "List every check on the Checks tab",
+      "oid": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b"
+    }
+  ],
+  "headRefName": "feat/checks-tab",
+  "headRefOid": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+  "headRepository": { "id": "R_kgDOLx1Abc", "name": "desk" },
+  "headRepositoryOwner": { "id": "O_kgDOBx2Def", "login": "pingex" },
+  "isDraft": false,
+  "maintainerCanModify": false,
+  "number": 412,
+  "reviewDecision": "CHANGES_REQUESTED",
+  "reviewRequests": [
+    { "__typename": "User", "login": "pingu-codes" },
+    { "__typename": "Team", "name": "Core", "slug": "pingex/core" }
+  ],
+  "reviews": [
+    {
+      "id": "PRR_kwDOLx1Abc6Lp0Aa",
+      "author": { "login": "mira-k" },
+      "authorAssociation": "MEMBER",
+      "body": "Two things inline.",
+      "submittedAt": "2026-11-11T16:05:10Z",
+      "includesCreatedEdit": false,
+      "reactionGroups": [],
+      "state": "CHANGES_REQUESTED",
+      "commit": { "oid": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b" }
+    }
+  ],
+  "state": "OPEN",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-11-12T09:14:52Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/pingex/desk/actions/runs/18200001/job/51800001",
+      "name": "lint",
+      "startedAt": "2026-11-12T09:12:10Z",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-11-12T09:21:37Z",
+      "conclusion": "FAILURE",
+      "detailsUrl": "https://github.com/pingex/desk/actions/runs/18200001/job/51800002",
+      "name": "test (ubuntu-latest)",
+      "startedAt": "2026-11-12T09:12:11Z",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "StatusContext",
+      "context": "deploy/preview",
+      "startedAt": "2026-11-12T09:30:00Z",
+      "state": "SUCCESS",
+      "targetUrl": "https://deploys.example.com/pingex/desk/412"
+    }
+  ],
+  "title": "Checks tab: list every check",
+  "updatedAt": "2026-11-12T09:31:02Z",
+  "url": "https://github.com/pingex/desk/pull/412"
+}

@@ -8,13 +8,19 @@
 use serde_json::json;
 
 use crate::review::types::{
-    CommentRef, MergeMethod, MergeRequest, NewPr, PendingComment, ReviewSubmission, ReviewVerdict,
+    CommentRef, MergeMethod, MergeRequest, NewPr, PendingComment, PrEdit, ReviewSubmission,
+    ReviewVerdict, Reviewer,
 };
+
+use crate::review::provider::STALE_HEAD;
 
 use super::run::{redact_gh_error, run_gh, run_gh_with_input, Gh, WRITE_TIMEOUT};
 
 const RESOLVE_THREAD_MUTATION: &str =
     "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}";
+const UNRESOLVE_THREAD_MUTATION: &str =
+    "mutation($threadId:ID!){unresolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}";
+const EDIT_REVIEW_BODY_MUTATION: &str = "mutation($review:ID!,$body:String!){updatePullRequestReview(input:{pullRequestReviewId:$review,body:$body}){pullRequestReview{id}}}";
 
 fn review_event(verdict: ReviewVerdict) -> &'static str {
     match verdict {
@@ -185,16 +191,52 @@ pub(crate) fn reply_to_comment(
     write(gh, &args, "Could not post the reply").map(drop)
 }
 
-pub(crate) fn resolve_thread(gh: &Gh<'_>, thread_id: &str) -> Result<(), String> {
-    let args = strings(&[
+/// `gh api graphql` arguments marking review thread `thread_id` resolved or
+/// not.
+fn thread_resolution_args(thread_id: &str, resolved: bool) -> Vec<String> {
+    let mutation = if resolved {
+        RESOLVE_THREAD_MUTATION
+    } else {
+        UNRESOLVE_THREAD_MUTATION
+    };
+    strings(&[
         "api",
         "graphql",
         "-f",
-        &format!("query={RESOLVE_THREAD_MUTATION}"),
+        &format!("query={mutation}"),
         "-f",
         &format!("threadId={thread_id}"),
-    ]);
+    ])
+}
+
+pub(crate) fn resolve_thread(gh: &Gh<'_>, thread_id: &str) -> Result<(), String> {
+    let args = thread_resolution_args(thread_id, true);
     write(gh, &args, "Could not resolve the thread").map(drop)
+}
+
+pub(crate) fn unresolve_thread(gh: &Gh<'_>, thread_id: &str) -> Result<(), String> {
+    let args = thread_resolution_args(thread_id, false);
+    write(gh, &args, "Could not unresolve the thread").map(drop)
+}
+
+/// `gh api graphql` arguments replacing submitted review `review_id`'s
+/// summary.
+fn edit_review_body_args(review_id: &str, body: &str) -> Vec<String> {
+    strings(&[
+        "api",
+        "graphql",
+        "-f",
+        &format!("query={EDIT_REVIEW_BODY_MUTATION}"),
+        "-f",
+        &format!("review={review_id}"),
+        "-f",
+        &format!("body={body}"),
+    ])
+}
+
+pub(crate) fn edit_review_body(gh: &Gh<'_>, review_id: &str, body: &str) -> Result<(), String> {
+    let args = edit_review_body_args(review_id, body);
+    write(gh, &args, "Could not edit the review").map(drop)
 }
 
 fn comment_endpoint(slug: &str, comment: CommentRef) -> String {
@@ -259,10 +301,146 @@ pub(crate) fn merge(
     write(gh, &args, "Could not merge the pull request").map(drop)
 }
 
-/// `gh pr <verb> <n> --repo <slug>`, for the writes that take nothing else.
+/// `gh pr <verb> <n> --repo <slug> <flags>`, for the writes that take
+/// nothing but flags.
+fn pr_verb_args(slug: &str, verb: &str, number: i64, flags: &[&str]) -> Vec<String> {
+    let mut args = strings(&["pr", verb, &number.to_string(), "--repo", slug]);
+    args.extend(strings(flags));
+    args
+}
+
 fn pr_verb(gh: &Gh<'_>, slug: &str, verb: &str, number: i64, failed: &str) -> Result<(), String> {
-    let args = strings(&["pr", verb, &number.to_string(), "--repo", slug]);
-    write(gh, &args, failed).map(drop)
+    write(gh, &pr_verb_args(slug, verb, number, &[]), failed).map(drop)
+}
+
+pub(crate) fn reopen(gh: &Gh<'_>, slug: &str, number: i64) -> Result<(), String> {
+    pr_verb(
+        gh,
+        slug,
+        "reopen",
+        number,
+        "Could not reopen the pull request",
+    )
+}
+
+/// `gh pr ready --undo`: back to draft.
+pub(crate) fn convert_to_draft(gh: &Gh<'_>, slug: &str, number: i64) -> Result<(), String> {
+    let args = pr_verb_args(slug, "ready", number, &["--undo"]);
+    write(gh, &args, "Could not convert the pull request to a draft").map(drop)
+}
+
+/// `PUT pulls/<n>/update-branch`: merge the base into the head on GitHub.
+/// GitHub refuses it (422) when the head is no longer `head_sha`, so it never
+/// updates a head nobody saw. It answers 202 and does the merge later.
+fn update_branch_args(slug: &str, number: i64, head_sha: &str) -> Result<Vec<String>, String> {
+    crate::git::objects::require_sha(head_sha)?;
+    Ok(strings(&[
+        "api",
+        "--method",
+        "PUT",
+        &format!("repos/{slug}/pulls/{number}/update-branch"),
+        "-f",
+        &format!("expected_head_sha={head_sha}"),
+    ]))
+}
+
+pub(crate) fn update_branch(
+    gh: &Gh<'_>,
+    slug: &str,
+    number: i64,
+    head_sha: &str,
+) -> Result<(), String> {
+    let args = update_branch_args(slug, number, head_sha)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = run_gh(gh, &args, WRITE_TIMEOUT)?;
+    if output.ok {
+        return Ok(());
+    }
+    // GitHub: "expected head sha didn't match current head ref."
+    if output.stderr.to_lowercase().contains("expected head sha") {
+        return Err(STALE_HEAD.to_string());
+    }
+    Err(redact_gh_error("Could not update the git branch", &output))
+}
+
+/// `PATCH pulls/<n>` with the fields `edit` sets.
+fn edit_pr_args(slug: &str, number: i64, edit: &PrEdit) -> Result<Vec<String>, String> {
+    let mut args = strings(&[
+        "api",
+        "--method",
+        "PATCH",
+        &format!("repos/{slug}/pulls/{number}"),
+    ]);
+    if let Some(title) = &edit.title {
+        if title.trim().is_empty() {
+            return Err("A pull request needs a title".to_string());
+        }
+        args.extend(["-f".to_string(), format!("title={title}")]);
+    }
+    if let Some(body) = &edit.body {
+        args.extend(["-f".to_string(), format!("body={body}")]);
+    }
+    if args.len() == 4 {
+        return Err("Nothing to change".to_string());
+    }
+    Ok(args)
+}
+
+pub(crate) fn edit_pr(gh: &Gh<'_>, slug: &str, number: i64, edit: &PrEdit) -> Result<(), String> {
+    let args = edit_pr_args(slug, number, edit)?;
+    write(gh, &args, "Could not edit the pull request").map(drop)
+}
+
+/// `POST` (ask) or `DELETE` (stop asking) `pulls/<n>/requested_reviewers`,
+/// accounts and teams in one call. `None` when there is no one to send.
+fn reviewers_args(
+    slug: &str,
+    number: i64,
+    method: &str,
+    reviewers: &[Reviewer],
+) -> Result<Option<Vec<String>>, String> {
+    if reviewers.is_empty() {
+        return Ok(None);
+    }
+    let mut args = strings(&[
+        "api",
+        "--method",
+        method,
+        &format!("repos/{slug}/pulls/{number}/requested_reviewers"),
+    ]);
+    for reviewer in reviewers {
+        let login = reviewer.login.trim();
+        if login.is_empty() || login.starts_with('-') || login.contains('/') {
+            return Err("That is not a GitHub account or team".to_string());
+        }
+        let key = if reviewer.is_team {
+            "team_reviewers"
+        } else {
+            "reviewers"
+        };
+        args.extend(["-f".to_string(), format!("{key}[]={login}")]);
+    }
+    Ok(Some(args))
+}
+
+/// Ask `add` for a review and stop asking `remove`: removals first, so a
+/// reviewer in both ends up asked.
+pub(crate) fn set_reviewers(
+    gh: &Gh<'_>,
+    slug: &str,
+    number: i64,
+    add: &[Reviewer],
+    remove: &[Reviewer],
+) -> Result<(), String> {
+    let removing = reviewers_args(slug, number, "DELETE", remove)?;
+    let adding = reviewers_args(slug, number, "POST", add)?;
+    if let Some(args) = removing {
+        write(gh, &args, "Could not remove the reviewers").map(drop)?;
+    }
+    if let Some(args) = adding {
+        write(gh, &args, "Could not request the reviews").map(drop)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn close(gh: &Gh<'_>, slug: &str, number: i64) -> Result<(), String> {
@@ -507,5 +685,118 @@ mod tests {
             Some(431)
         );
         assert_eq!(number_from_pr_url("nothing useful"), None);
+    }
+
+    #[test]
+    fn a_thread_resolves_and_unresolves_by_its_node_id() {
+        let resolve = thread_resolution_args("PRRT_1", true);
+        let unresolve = thread_resolution_args("PRRT_1", false);
+        assert!(resolve[3].contains("resolveReviewThread("));
+        assert!(unresolve[3].contains("unresolveReviewThread("));
+        assert_eq!(unresolve.last().unwrap(), "threadId=PRRT_1");
+    }
+
+    #[test]
+    fn a_review_summary_is_edited_by_the_review_node_id() {
+        let args = edit_review_body_args("PRR_9", "@not-a-file");
+        assert!(args[3].contains("updatePullRequestReview("));
+        assert_eq!(args[4..], ["-f", "review=PRR_9", "-f", "body=@not-a-file"]);
+    }
+
+    #[test]
+    fn reopen_and_draft_are_gh_pr_verbs() {
+        assert_eq!(
+            pr_verb_args("o/r", "reopen", 4, &[]),
+            ["pr", "reopen", "4", "--repo", "o/r"]
+        );
+        assert_eq!(
+            pr_verb_args("o/r", "ready", 4, &["--undo"]),
+            ["pr", "ready", "4", "--repo", "o/r", "--undo"]
+        );
+    }
+
+    #[test]
+    fn updating_a_git_branch_names_the_head_it_expects() {
+        let sha = "c".repeat(40);
+        assert_eq!(
+            update_branch_args("o/r", 12, &sha).unwrap(),
+            [
+                "api",
+                "--method",
+                "PUT",
+                "repos/o/r/pulls/12/update-branch",
+                "-f",
+                &format!("expected_head_sha={sha}")
+            ]
+        );
+        assert!(update_branch_args("o/r", 12, "HEAD").is_err());
+    }
+
+    #[test]
+    fn a_pr_edit_patches_only_what_it_sets() {
+        let both = PrEdit {
+            title: Some("New title".into()),
+            body: Some("@body".into()),
+        };
+        assert_eq!(
+            edit_pr_args("o/r", 3, &both).unwrap(),
+            [
+                "api",
+                "--method",
+                "PATCH",
+                "repos/o/r/pulls/3",
+                "-f",
+                "title=New title",
+                "-f",
+                "body=@body"
+            ]
+        );
+        let body_only = PrEdit {
+            title: None,
+            body: Some(String::new()),
+        };
+        assert_eq!(
+            edit_pr_args("o/r", 3, &body_only).unwrap()[4..],
+            ["-f", "body="]
+        );
+        assert!(edit_pr_args("o/r", 3, &PrEdit::default()).is_err());
+        let blank_title = PrEdit {
+            title: Some("  ".into()),
+            body: None,
+        };
+        assert!(edit_pr_args("o/r", 3, &blank_title).is_err());
+    }
+
+    #[test]
+    fn reviewers_and_teams_go_in_their_own_arrays() {
+        let people = [
+            Reviewer {
+                login: "jo-r".into(),
+                is_team: false,
+            },
+            Reviewer {
+                login: "core".into(),
+                is_team: true,
+            },
+        ];
+        assert_eq!(
+            reviewers_args("o/r", 5, "POST", &people).unwrap().unwrap(),
+            [
+                "api",
+                "--method",
+                "POST",
+                "repos/o/r/pulls/5/requested_reviewers",
+                "-f",
+                "reviewers[]=jo-r",
+                "-f",
+                "team_reviewers[]=core"
+            ]
+        );
+        assert_eq!(reviewers_args("o/r", 5, "DELETE", &[]).unwrap(), None);
+        let bad = [Reviewer {
+            login: "--x".into(),
+            is_team: false,
+        }];
+        assert!(reviewers_args("o/r", 5, "POST", &bad).is_err());
     }
 }

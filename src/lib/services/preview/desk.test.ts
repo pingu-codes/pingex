@@ -177,4 +177,90 @@ describe("a seeded preview desk", () => {
     expect(comment?.threadId).not.toBe("THREAD_4");
     expect((await commands.reviewInbox(DIR)).prs[0].unresolvedThreads).toBe(2);
   });
+
+  describe("the PR itself", () => {
+    const seedWith = (extra: Parameters<typeof deskRepository>[1] = {}) =>
+      seedPreviewDesk({
+        repositories: [
+          deskRepository("me/app", {
+            repository: { path: DIR },
+            prs: [pr],
+            details: [prDetail(pr, { comments: reviewThread("THREAD_4", "src/a.ts", 3, [["tomasz", "Why?"]]) })],
+            ...extra,
+          }),
+        ],
+      });
+
+    it("unresolves a thread, and edits a review's summary", async () => {
+      seedWith();
+      await commands.reviewResolveThread(DIR, "THREAD_4");
+      await commands.reviewUnresolveThread(DIR, "THREAD_4");
+      const thread = (await commands.reviewPrDetail(DIR, 7)).comments.filter((entry) => entry.threadId === "THREAD_4");
+      expect(thread.every((entry) => !entry.isResolved)).toBe(true);
+      expect((await commands.reviewInbox(DIR)).prs[0].unresolvedThreads).toBe(1);
+
+      await commands.reviewSavePendingReview(DIR, 7, {
+        headSha: pr.headSha,
+        summary: "First go",
+        verdict: "comment",
+        entries: [],
+      });
+      await commands.reviewSubmitPendingReview(DIR, 7);
+      const posted = (await commands.reviewPrDetail(DIR, 7)).reviews.at(-1);
+      await commands.reviewEditReviewBody(DIR, posted?.id ?? "", "Second go");
+      expect((await commands.reviewPrDetail(DIR, 7)).reviews.at(-1)?.body).toBe("Second go");
+    });
+
+    it("edits the title and description, and changes who is asked to review", async () => {
+      seedWith();
+      await commands.reviewEditPr(DIR, 7, { title: "Fix the loader, again", body: "Now with a test" });
+      await commands.reviewSetReviewers(DIR, 7, [{ login: "core", isTeam: true }], []);
+      const detail = await commands.reviewPrDetail(DIR, 7);
+      expect([detail.summary.title, detail.body]).toEqual(["Fix the loader, again", "Now with a test"]);
+      expect(detail.reviewRequests).toContain("core");
+      const row = (await commands.reviewInbox(DIR)).prs[0];
+      expect(row.title).toBe("Fix the loader, again");
+      expect(row.reviewRequests).toContain("core");
+      await expect(commands.reviewEditPr(DIR, 7, { title: " " })).rejects.toThrow(/title/);
+    });
+
+    it("closes, reopens, and goes back to draft; a merge ends it", async () => {
+      seedWith();
+      await commands.reviewClose(DIR, 7);
+      expect((await commands.reviewPrDetail(DIR, 7)).summary.state).toBe("CLOSED");
+      expect((await commands.reviewInbox(DIR)).prs).toEqual([]);
+
+      await commands.reviewReopen(DIR, 7);
+      await commands.reviewConvertToDraft(DIR, 7);
+      const reopened = await commands.reviewPrDetail(DIR, 7);
+      expect([reopened.summary.state, reopened.summary.isDraft]).toEqual(["OPEN", true]);
+      expect((await commands.reviewInbox(DIR)).prs[0].isDraft).toBe(true);
+
+      await commands.reviewMerge(DIR, 7, { method: "squash", headSha: pr.headSha });
+      expect((await commands.reviewPrDetail(DIR, 7)).summary.state).toBe("MERGED");
+      await expect(commands.reviewReopen(DIR, 7)).rejects.toThrow(/not closed/);
+    });
+
+    it("updates a git branch that is behind, refusing a head it has left", async () => {
+      seedWith({ behind: { 7: 3 } });
+      expect((await commands.reviewPrDetail(DIR, 7)).behindBy).toBe(3);
+      await expect(commands.reviewUpdateBranch(DIR, 7, "f".repeat(40))).rejects.toThrow(/new commits/);
+      await commands.reviewUpdateBranch(DIR, 7, pr.headSha);
+      expect((await commands.reviewPrDetail(DIR, 7)).behindBy).toBe(0);
+    });
+
+    it("lists checks that agree with the rollup, and the merge methods the repository allows", async () => {
+      seedWith({ prs: [{ ...pr, checks: "FAILURE" }] });
+      const checks = await commands.reviewChecks(DIR, 7);
+      expect(new Set(checks.map((check) => check.bucket))).toEqual(new Set(["pass", "fail", "skipping"]));
+      expect(await commands.reviewMergeOptions(DIR)).toMatchObject({ mergeCommit: true, defaultMethod: "merge" });
+
+      seedWith({
+        mergeOptions: { mergeCommit: false, squash: true, rebase: false, defaultMethod: "squash" },
+        checks: { 7: [] },
+      });
+      expect(await commands.reviewChecks(DIR, 7)).toEqual([]);
+      expect((await commands.reviewMergeOptions(DIR)).defaultMethod).toBe("squash");
+    });
+  });
 });

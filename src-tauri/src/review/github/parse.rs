@@ -121,6 +121,28 @@ pub(crate) struct PrView {
     pub(crate) checks: Option<ChecksSummary>,
     pub(crate) conversation: Vec<PrComment>,
     pub(crate) reviews: Vec<PrReview>,
+    pub(crate) review_decision: Option<String>,
+    pub(crate) review_requests: Vec<String>,
+}
+
+/// `gh pr view`'s `reviewRequests`: a user by login, a team by slug. gh may
+/// name a team `org/slug`; the inbox names it by the slug alone, and so does
+/// this.
+fn review_requests(json: &Value) -> Vec<String> {
+    json.get("reviewRequests")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|request| {
+            let login = request.get("login").and_then(Value::as_str);
+            let slug = request
+                .get("slug")
+                .and_then(Value::as_str)
+                .map(|slug| slug.rsplit('/').next().unwrap_or(slug));
+            login.or(slug).filter(|name| !name.is_empty())
+        })
+        .map(str::to_string)
+        .collect()
 }
 
 /// A conversation comment's REST id. `gh` gives the GraphQL node id, so the
@@ -215,6 +237,9 @@ pub(crate) fn parse_pr_view(json: &Value) -> PrView {
         checks: parse_checks(json),
         conversation,
         reviews,
+        // gh prints an empty string when there is no decision.
+        review_decision: Some(str_field(json, "reviewDecision")).filter(|value| !value.is_empty()),
+        review_requests: review_requests(json),
     }
 }
 
@@ -541,6 +566,29 @@ mod tests {
         assert_eq!(comments[3].start_line, Some(133));
         assert!(comments[3].diff_hunk.is_some());
     }
+    #[test]
+    fn parses_a_recorded_pr_view_with_its_state_decision_and_requests() {
+        // Shaped like `gh pr view --json PR_VIEW_FIELDS`; names, ids and URLs made up.
+        let text = include_str!("../../../../tests/fixtures/github/pr_view.json");
+        let json: Value = serde_json::from_str(text).expect("fixture parses");
+        let view = parse_pr_view(&json);
+        assert_eq!(view.summary.number, 412);
+        assert_eq!(view.summary.state, "OPEN");
+        assert_eq!(view.summary.head_repo.as_deref(), Some("pingex/desk"));
+        assert_eq!(view.review_decision.as_deref(), Some("CHANGES_REQUESTED"));
+        // A team is named by its slug alone, as the inbox names it.
+        assert_eq!(view.review_requests, ["pingu-codes", "core"]);
+        assert_eq!(view.conversation[0].id, 2519000001);
+        assert_eq!(view.reviews[0].state, "CHANGES_REQUESTED");
+        let checks = view.checks.expect("checks");
+        assert_eq!((checks.passing, checks.failing, checks.pending), (2, 1, 0));
+
+        let merged = parse_pr_view(&json!({"state": "MERGED", "reviewDecision": ""}));
+        assert_eq!(merged.summary.state, "MERGED");
+        assert_eq!(merged.review_decision, None);
+        assert!(merged.review_requests.is_empty());
+    }
+
     #[test]
     fn parses_submitted_reviews_and_leaves_out_the_pending_one() {
         let json = json!({

@@ -1222,6 +1222,10 @@ export const previewPrDetail: PrDetail = withAnchors({
   ],
   checks: { total: 4, passing: 3, failing: 0, pending: 1 },
   filesTruncated: false,
+  reviewDecision: "APPROVED",
+  reviewRequests: [],
+  behindBy: null,
+  readWarnings: [],
 });
 
 // Fake paired devices so browser preview renders connection cards. One is
