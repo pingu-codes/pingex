@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use super::check_out::Move;
 use super::ReviewDesk;
 use crate::git::{checkouts as git, objects};
 use crate::review::checkout_types::BranchProgress;
@@ -34,7 +35,7 @@ impl ReviewDesk {
         let target = self.target_for(number).await?;
         let before = self.pr_checkout(number).await?;
         let state = self
-            .synced_pr_checkout(number, Some(target.head_sha.clone()))
+            .synced_pr_checkout(number, Some(target.head_sha.clone()), Move::Auto)
             .await?
             .ok_or_else(|| format!("Check out #{number} first"))?;
         let moved = before.is_some_and(|before| before.head_sha != state.head_sha);

@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeAllDialogs } from "$lib/app/dialogs.svelte";
 import DialogHost from "$lib/components/DialogHost.svelte";
-import { isCheckingOut } from "$lib/review/checkingOut.svelte";
+import { isCheckingOut, isUpdating } from "$lib/review/checkingOut.svelte";
 import { resetPrLinks } from "$lib/review/prLinks.svelte";
-import { checkOut, startPrThread, switchToPr } from "$lib/review/prOnDisk";
+import { checkOut, startPrThread, switchToPr, update } from "$lib/review/prOnDisk";
 import { commands } from "$lib/services/homeRouting";
 import { previewCommands } from "$lib/services/preview/commands";
 import { desk, seedPreviewDesk } from "$lib/services/preview/desk";
@@ -149,6 +149,57 @@ describe("checking a PR out", () => {
     expect(dismissed).toHaveBeenCalled();
     expect(failure).toHaveBeenCalledWith(expect.objectContaining({ description: "fetch failed" }));
     expect(isCheckingOut(REPO, { pr: 9 })).toBe(false);
+  });
+});
+
+describe("updating a checkout", () => {
+  /** PR `number` checked out, then moved past on GitHub as the desk reports it. */
+  async function behind(number: number, overrides: Record<string, unknown> = {}) {
+    const checkout = await checkOut(REPO, { pr: number });
+    if (!checkout) throw new Error("not checked out");
+    for (const [name, row] of desk().checkouts) {
+      if (row.path === checkout.path) desk().checkouts.set(name, { ...row, behind: 2, sync: "behind", ...overrides });
+    }
+    return { ...checkout, behind: 2, sync: "behind" as const, ...overrides };
+  }
+
+  it("fast-forwards a checkout GitHub moved, and says what it brought in", async () => {
+    const checkout = await behind(9);
+    const success = vi.spyOn(toaster, "success");
+
+    const done = update(REPO, checkout);
+    expect(isUpdating(REPO, { pr: 9 })).toBe(true);
+    const outcome = await done;
+
+    expect(outcome?.moved).toEqual([{ number: 9, branch: "pr/9", commits: 2 }]);
+    expect(await commands.reviewPrCheckout(REPO, 9)).toMatchObject({ sync: "upToDate", behind: 0 });
+    expect(success).toHaveBeenCalledWith(expect.objectContaining({ title: "Updated #9" }));
+    expect(isUpdating(REPO, { pr: 9 })).toBe(false);
+  });
+
+  it("leaves a checkout it can't fast-forward, and says why", async () => {
+    const checkout = await behind(9, { dirty: true, updateBlocker: "dirty" });
+    const warning = vi.spyOn(toaster, "warning");
+
+    const outcome = await update(REPO, checkout);
+
+    expect(outcome?.moved).toEqual([]);
+    expect(warning).toHaveBeenCalledWith({
+      title: "#9 left as it is",
+      description: "Commit or stash your changes first",
+    });
+  });
+
+  it("updates a stack's PR as the whole stack, locked under the stack", async () => {
+    const checkout = await behind(415);
+    const run = vi.spyOn(previewCommands, "reviewUpdateCheckout");
+
+    const done = update(REPO, checkout);
+    expect(isUpdating(REPO, { stack: 7 })).toBe(true);
+    const outcome = await done;
+
+    expect(run).toHaveBeenCalledWith(REPO, checkout.number);
+    expect(outcome?.moved.map((entry) => entry.number).sort()).toEqual([412, 415, 418]);
   });
 });
 

@@ -1,10 +1,12 @@
 <script lang="ts">
   import RefreshIcon from "$lib/components/RefreshIcon.svelte";
+  import { behindLabel, canUpdate, hasNewCommits, newCommitsLabel, updateHint } from "$lib/review/checkoutSync";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import type { PrCheckout } from "$lib/types";
   /**
    * A PR page's worktree state and what to do with it: Check out until the PR
-   * is checked out, then Work on this PR, what the worktree holds that the PR
+   * is checked out, then Work on this PR, whether it is up to date with the
+   * PR and Update when it isn't, what the worktree holds that the PR
    * doesn't, and pushing it back. Agents can change things in the worktree;
    * nothing reaches the PR until someone pushes.
    */
@@ -15,7 +17,9 @@
     known = true,
     mine,
     checkingOut = false,
+    updating = false,
     onCheckOut,
+    onUpdate,
     onWork,
     onPush,
   }: {
@@ -25,13 +29,16 @@
     mine: boolean;
     /** Check out is running: the button locks until it finishes. */
     checkingOut?: boolean;
+    /** Update is running: the button locks until it finishes. */
+    updating?: boolean;
     onCheckOut?: () => void;
+    onUpdate?: () => void;
     onWork?: () => void;
     onPush?: () => void;
   } = $props();
 
   const ahead = $derived(checkout?.ahead ?? 0);
-  const behind = $derived(checkout?.behind ?? 0);
+  const stale = $derived(checkout !== null && hasNewCommits(checkout));
 </script>
 
 {#if ahead > 0}
@@ -40,8 +47,25 @@
 {#if checkout?.dirty}
   <span class="status-badge preset-tonal">Uncommitted changes</span>
 {/if}
-{#if behind > 0}
-  <span class="status-badge preset-tonal">Behind PR by {behind}</span>
+{#if checkout && stale && onUpdate}
+  <button
+    type="button"
+    class="btn btn-sm preset-tonal-warning text-xs"
+    title={updateHint(checkout)}
+    disabled={updating || !canUpdate(checkout)}
+    aria-busy={updating}
+    onclick={onUpdate}
+  >
+    {#if updating}
+      <RefreshIcon spinning size={12} />Updating…
+    {:else}
+      Update · {newCommitsLabel(checkout)}
+    {/if}
+  </button>
+{:else if checkout && stale}
+  <span class="status-badge preset-tonal-warning">{behindLabel(checkout)}</span>
+{:else if checkout?.sync === "upToDate"}
+  <span class="status-badge preset-tonal text-surface-600-400" title={updateHint(checkout)}>Up to date</span>
 {/if}
 {#if ahead > 0 && onPush}
   <button type="button" class="btn btn-sm preset-tonal text-xs" onclick={onPush}>Push to PR</button>

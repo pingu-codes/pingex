@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use super::checkout_types::{
-    BranchProgress, CheckOutOutcome, ManagedPrWorktree, PrCheckout, PruneReport,
+    BranchProgress, CheckOutOutcome, ManagedPrWorktree, PrCheckout, PruneReport, UpdateOutcome,
 };
 use super::desk::ReviewDesk;
 use super::github::GhCli;
@@ -51,6 +51,35 @@ pub(crate) async fn review_check_out(
     state: State<'_, AppState>,
 ) -> Result<CheckOutOutcome, String> {
     desk(&window, &state, repo_dir).check_out(number).await
+}
+
+/// Bring checked-out PR `number` level with GitHub by fast-forwarding: its
+/// worktree, or for a stack's PR every open PR's git branch and the stack's
+/// worktree. Reads the heads from the last inbox sync. What can't
+/// fast-forward stays, and the checkouts returned say why.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_update_checkout(
+    repo_dir: String,
+    number: i64,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<UpdateOutcome, String> {
+    desk(&window, &state, repo_dir)
+        .update_checkout(number)
+        .await
+}
+
+/// Fetch the heads of checked-out PRs that moved since they were last
+/// fetched, so their checkouts can count the new commits. Moves nothing.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_fetch_checkout_heads(
+    repo_dir: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<i64>, String> {
+    desk(&window, &state, repo_dir).fetch_checkout_heads().await
 }
 
 /// Check out every open PR of GitHub stack `stack` in one worktree.

@@ -573,7 +573,10 @@
             {missingBranches}
             busy={stack.busy !== null}
             restacking={stack.restacking}
+            stale={stack.stale}
+            updating={stack.busy === "update"}
             onCheckOut={() => void stack.checkOut()}
+            onUpdate={() => void stack.update()}
           />
         </section>
       {/if}

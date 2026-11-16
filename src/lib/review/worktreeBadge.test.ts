@@ -16,6 +16,8 @@ const checkout: PrCheckout = {
   onPrBranch: true,
   mainCheckout: false,
   stack: null,
+  sync: "upToDate",
+  updateBlocker: null,
 };
 
 describe("WorktreeBadge", () => {
@@ -35,6 +37,27 @@ describe("WorktreeBadge", () => {
     const badge = screen.getByRole("img", { name: /\/worktrees\/repo\/feat-x/ });
     expect(badge).toHaveTextContent("feat-x");
     expect(badge).toHaveAttribute("data-worktree-state", "here");
+  });
+
+  it("marks a worktree the PR has moved past, on a row and on a page", () => {
+    const behind = { ...checkout, behind: 2, sync: "behind" as const };
+    const { container, unmount } = render(WorktreeBadge, { checkout: behind, known: true, variant: "icon" });
+    expect(screen.getByRole("img", { name: /2 new commits on the PR/ })).toBeInTheDocument();
+    expect(container.querySelector("[data-worktree-behind]")).not.toBeNull();
+    unmount();
+    render(WorktreeBadge, { checkout: behind, known: true, variant: "chip" });
+    expect(screen.getByRole("img", { name: /Worktree feat-x/ })).toHaveTextContent("2 behind");
+  });
+
+  it("says when Update can't move it", () => {
+    render(WorktreeBadge, {
+      checkout: { ...checkout, dirty: true, sync: "notFetched", updateBlocker: "dirty" },
+      known: true,
+      variant: "icon",
+    });
+    expect(
+      screen.getByRole("img", { name: /Update can't run: Commit or stash your changes first/ }),
+    ).toBeInTheDocument();
   });
 
   it("is only an icon on a row, with the state in its label", () => {

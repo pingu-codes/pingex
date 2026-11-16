@@ -51,8 +51,9 @@
   import SinceYouLooked from "$lib/inbox/SinceYouLooked.svelte";
   import StackCard from "$lib/inbox/StackCard.svelte";
   import CompareCommitsDialog from "$lib/review/CompareCommitsDialog.svelte";
-  import { isCheckingOut } from "$lib/review/checkingOut.svelte";
-  import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
+  import { isCheckingOut, isUpdating } from "$lib/review/checkingOut.svelte";
+  import { hasNewCommits } from "$lib/review/checkoutSync";
+  import { CHECK_OUT_FIRST, update, updateTarget } from "$lib/review/prOnDisk";
   import { commands } from "$lib/services/homeRouting";
   import { query } from "$lib/services/queryCache.svelte";
   import { driftLabel, myBaseInputs, stackInputFor } from "$lib/stack/stack";
@@ -176,6 +177,14 @@
     const members = group.stack.prs.flatMap((entry) => checkouts.get(entry.number) ?? []);
     return members.find((checkout) => checkout.onPrBranch) ?? members[0] ?? null;
   }
+  /** The stack's checked-out PRs that GitHub has moved past. */
+  function stackStale(group: StackGroup): PrCheckout[] {
+    return group.stack.prs.flatMap((entry) => checkouts.get(entry.number) ?? []).filter(hasNewCommits);
+  }
+  const stackUpdating = (group: StackGroup) => isUpdating(repoPath, { stack: group.stack.number });
+  /** Update the checkout `checkout` is in: a lone PR's, or its whole stack's. */
+  const updating = (checkout: PrCheckout | null | undefined) =>
+    !!checkout && isUpdating(repoPath, updateTarget(checkout));
   /** The stack's lead: how far its bottom open PR is behind the stack base. */
   function stackBehind(group: StackGroup): number | null {
     const open = new Set(
@@ -319,6 +328,11 @@
       case "checkOut":
       case "primary:checkOut":
         return handlers.checkOut(repoPath, [pr]);
+      case "update": {
+        const checkout = checkouts.get(pr.number);
+        if (checkout) void update(repoPath, checkout);
+        return;
+      }
       case "open":
       case "primary:open":
       case "primary:review":
@@ -401,7 +415,7 @@
     agentFindings={agentByNumber.get(row.pr.number)?.findings ?? 0}
     selected={selected.has(row.pr.number)}
     selecting={selectedPrs.length > 0}
-    menu={prMenu(row.pr, { checkout, checkingOut: prCheckingOut(row.pr.number) })}
+    menu={prMenu(row.pr, { checkout, checkingOut: prCheckingOut(row.pr.number), updating: updating(checkout) })}
     ciEntries={ciMenu(!!checkout)}
     stack={group
       ? { ...stackPosition(group, row.pr.number), first: depth === 0, last: depth === group.rows.length - 1 }
@@ -545,6 +559,12 @@
                 {checkout}
                 checkoutKnown={checkoutsKnown}
                 checkingOut={stackCheckingOut(group)}
+                stale={stackStale(group)}
+                updating={stackUpdating(group)}
+                onUpdate={() => {
+                  const first = stackStale(group)[0];
+                  if (first) void update(repoPath, first);
+                }}
                 threadCount={checkout?.path ? threadCountForPath(projects(), checkout.path) : 0}
                 onCheckOut={() => handlers.checkOutStack(repoPath, group)}
                 onOpenStack={() => handlers.openStack(repoPath, group)}
@@ -576,6 +596,12 @@
                       checkout={stackCheckout(group)}
                       checkoutKnown={checkoutsKnown}
                       checkingOut={stackCheckingOut(group)}
+                      stale={stackStale(group)}
+                      updating={stackUpdating(group)}
+                      onUpdate={() => {
+                        const first = stackStale(group)[0];
+                        if (first) void update(repoPath, first);
+                      }}
                       onCheckOut={() => handlers.checkOutStack(repoPath, group)}
                     >
                       {#snippet row(entry, index)}

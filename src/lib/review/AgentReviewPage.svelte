@@ -15,14 +15,14 @@
     rerunAgentReview,
     reviewTarget,
   } from "$lib/review/agentReviews.svelte";
-  import { isCheckingOut } from "$lib/review/checkingOut.svelte";
+  import { isCheckingOut, isUpdating } from "$lib/review/checkingOut.svelte";
   import type { LineSlot } from "$lib/review/FileDiff.svelte";
   import FindingCard from "$lib/review/FindingCard.svelte";
   import { FindingsStore } from "$lib/review/findings.svelte";
   import PrWorktreeActions from "$lib/review/PrWorktreeActions.svelte";
   import { PendingReviewStore } from "$lib/review/pendingReview.svelte";
   import { ensurePrLinks, prLinks } from "$lib/review/prLinks.svelte";
-  import { checkoutOf, readOnly, startPrThread } from "$lib/review/prOnDisk";
+  import { checkoutOf, readOnly, startPrThread, update, updateTarget } from "$lib/review/prOnDisk";
   import ReviewPage from "$lib/review/ReviewPage.svelte";
   import type { HandTarget } from "$lib/review/ReviewThread.svelte";
   import { findingTexts } from "$lib/review/reviewFind";
@@ -245,6 +245,8 @@
     mine={inbox?.triage.find((entry) => entry.number === number)?.mine ?? false}
     {onCheckOut}
     checkingOut={isCheckingOut(repoDir, { pr: number })}
+    updating={checkout ? isUpdating(repoDir, updateTarget(checkout)) : false}
+    onUpdate={checkout ? () => checkout && void update(repoDir, checkout) : undefined}
     onWork={detail && onWorkOnPr ? () => detail && onWorkOnPr(detail) : undefined}
     onPush={detail && onPushToPr ? () => detail && onPushToPr(detail) : undefined}
   />

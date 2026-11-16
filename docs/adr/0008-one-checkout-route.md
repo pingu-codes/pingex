@@ -44,7 +44,10 @@ routes would have kept all six, so all but one go.
    `BranchInUse` with the path, and the frontend asks whether to adopt it
    (`AdoptWorktreeDialog`). `review_adopt_worktree` records the row as
    `adopted`. The main clone may be adopted. Pingex never switches,
-   fast-forwards or removes an adopted worktree; cleanup only forgets it.
+   fast-forwards or removes an adopted worktree on its own; cleanup only
+   forgets it. *Amended Nov 2026:* pressing Update fast-forwards an adopted
+   worktree (or the main clone) on the PR's branch when it is clean, since
+   the user asked for exactly that; it still never switches or resets one.
 
 5. **Every worktree Pingex makes is the same kind.** It goes under the
    repository's worktree directory, else `<home>/worktrees/<repository>/`,

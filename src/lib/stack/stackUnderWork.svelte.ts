@@ -26,7 +26,8 @@ import { untrack } from "svelte";
 import { projects } from "$lib/app/appData.svelte";
 import { inboxes, resyncInbox, syncInbox } from "$lib/inbox/inboxStore.svelte";
 import { startStackReview } from "$lib/review/agentReviews.svelte";
-import { CHECK_OUT_FIRST, checkOut, runningIn, switchToPr } from "$lib/review/prOnDisk";
+import { hasNewCommits } from "$lib/review/checkoutSync";
+import { CHECK_OUT_FIRST, checkOut, runningIn, switchToPr, update } from "$lib/review/prOnDisk";
 import { linkOrDelete } from "$lib/review/prThreadLink";
 import { startThreadWithTurn } from "$lib/services/api";
 import { commands } from "$lib/services/homeRouting";
@@ -58,6 +59,7 @@ export type StackWork =
   | "restack"
   | "push"
   | "checkout"
+  | "update"
   | "reorder"
   | "add"
   | "split"
@@ -431,6 +433,24 @@ export class StackUnderWork {
     if (!pr || this.#checkouts?.get(number)?.onPrBranch) return false;
     await this.#work("checkout", async () => {
       done = (await switchToPr(this.repoDir, number, projects)) !== null;
+    });
+    return done;
+  }
+
+  /** The stack's checked-out PRs GitHub has commits for that aren't here. */
+  get stale(): PrCheckout[] {
+    return [...(this.#checkouts?.values() ?? [])].filter(hasNewCommits);
+  }
+
+  /** Fast-forward every git branch of the stack GitHub has moved, and the
+   *  worktree with the one it is on. What can't fast-forward stays, and the
+   *  toast says why. */
+  async update(): Promise<boolean> {
+    const first = this.stale[0] ?? [...(this.#checkouts?.values() ?? [])][0];
+    if (!first) return false;
+    let done = false;
+    await this.#work("update", async () => {
+      done = (await update(this.repoDir, first)) !== null;
     });
     return done;
   }

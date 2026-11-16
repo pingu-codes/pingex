@@ -9,12 +9,12 @@ import { newThreadInDir } from "$lib/app/navigation.svelte";
 import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 import { inboxes } from "$lib/inbox/inboxStore.svelte";
 import { prLinks } from "$lib/review/prLinks.svelte";
-import { runningIn, switchToPr } from "$lib/review/prOnDisk";
+import { runningIn, switchToPr, update } from "$lib/review/prOnDisk";
 import { commands } from "$lib/services/homeRouting";
 import SwitchToPrDialog from "$lib/stack/SwitchToPrDialog.svelte";
 import { stackInputFor } from "$lib/stack/stack";
 import { toastError, toaster } from "$lib/toaster";
-import type { Project, StackInputPr, WorktreeEntry } from "$lib/types";
+import type { PrCheckout, Project, StackInputPr, WorktreeEntry } from "$lib/types";
 import { plural } from "$lib/utils/format";
 import { basename, trimSlash } from "$lib/utils/path";
 import RemoveWorktreeDialog from "$lib/worktrees/RemoveWorktreeDialog.svelte";
@@ -69,17 +69,30 @@ async function switchStackWorktree(project: Project) {
   await switchToPr(found.repo, pr.number, () => [project]);
 }
 
+/** A checked-out PR's worktree updates through the desk, which knows its
+ *  PR's head (a `pr/<n>` branch has no upstream to pull from); any other
+ *  worktree pulls its upstream. */
+async function pullLatest(project: Project) {
+  const found = worktreeOf(project.path);
+  const wanted = trimSlash(project.path);
+  const checkouts = found ? await commands.reviewPrCheckouts(found.repo).catch(() => [] as PrCheckout[]) : [];
+  const checkout = checkouts.find((candidate) => trimSlash(candidate.path) === wanted);
+  if (found && checkout) {
+    await update(found.repo, checkout);
+    return;
+  }
+  const result = await commands.gitPull(project.path);
+  toaster.success({ title: `Pulled ${basename(project.path)}`, description: result.summary });
+}
+
 export async function worktreeAction(action: WorktreeAction, project: Project): Promise<void> {
   switch (action) {
     case "newThreadHere":
       return newThreadInDir(project.path);
     case "switchToPr":
       return switchStackWorktree(project);
-    case "pullLatest": {
-      const result = await commands.gitPull(project.path);
-      toaster.success({ title: `Pulled ${basename(project.path)}`, description: result.summary });
-      return;
-    }
+    case "pullLatest":
+      return pullLatest(project);
     case "copyPath":
       await commands.copyText(project.path);
       return;

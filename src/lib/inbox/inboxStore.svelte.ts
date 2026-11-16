@@ -88,6 +88,10 @@ async function readInbox(repoDir: string): Promise<void> {
       .then((report) => {
         if (report.closed.length > 0) void reloadPrLinks();
       })
+      .catch(() => {})
+      // Then fetch the heads that checked-out PRs moved to, so their
+      // worktrees can say how far behind they are. Nothing moves.
+      .then(() => commands.reviewFetchCheckoutHeads(repoDir))
       .catch(() => {});
   } catch (cause) {
     state.error = errorMessage(cause);

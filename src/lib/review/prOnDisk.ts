@@ -1,19 +1,20 @@
 // A PR on disk, from the frontend: the one way a PR or a Stack gets checked
-// out, the one way a stack's worktree switches PR, and the one way a thread
-// starts on a PR.
+// out, the one way a stack's worktree switches PR, the one way a checkout is
+// updated, and the one way a thread starts on a PR.
 //
 // A PR is either not checked out or checked out in its worktree (a lone PR's
 // own, or its Stack's). Only `checkOut` makes one; actions that need it read
 // `checkoutOf` and stay disabled with `CHECK_OUT_FIRST` until it is set. The
 // backend works out the PR from its number. `bun run check` holds the seam:
 // the checkout, adopt and switch commands are called from here and the
-// preview desk only (`scripts/check-seams.ts`).
+// preview desk only (`scripts/check-seams.ts`), and so is Update's.
 
-import { quietRefresh } from "$lib/app/appData.svelte";
+import { projects, quietRefresh } from "$lib/app/appData.svelte";
 import { openDialog } from "$lib/app/dialogs.svelte";
 import { syncInbox } from "$lib/inbox/inboxStore.svelte";
 import AdoptWorktreeDialog from "$lib/review/AdoptWorktreeDialog.svelte";
 import { type CheckOutWhat, inFlight } from "$lib/review/checkingOut.svelte";
+import { blockerLine, hasNewCommits } from "$lib/review/checkoutSync";
 import { linkOrDelete } from "$lib/review/prThreadLink";
 import { type StartedThread, startThreadWithTurn } from "$lib/services/api";
 import { commands } from "$lib/services/homeRouting";
@@ -29,6 +30,7 @@ import type {
   Project,
   Turn,
   TurnOptions,
+  UpdateOutcome,
   UserInputPart,
 } from "$lib/types";
 import { basename } from "$lib/utils/path";
@@ -116,7 +118,7 @@ async function adopt(repoDir: string, found: BranchInUse): Promise<PrCheckout | 
   const checkout = await commands.reviewAdoptWorktree(repoDir, found.number, found.path);
   toaster.success({
     title: `#${found.number} is checked out in ${found.mainClone ? "the main clone" : basename(found.path)}`,
-    description: "Pingex leaves this worktree where it is: it never switches, updates or removes it.",
+    description: "Pingex never switches or removes this worktree, and updates it only when you press Update.",
   });
   return checkout;
 }
@@ -173,6 +175,74 @@ export async function refreshStackCheckout(repoDir: string, stack: number): Prom
   } catch {
     return false;
   }
+}
+
+/** What Update works on for `checkout`: its stack, or the PR alone. */
+export function updateTarget(checkout: Pick<PrCheckout, "number" | "stack">): CheckOutWhat {
+  return checkout.stack === null ? { pr: checkout.number } : { stack: checkout.stack };
+}
+
+/**
+ * Bring `checkout` level with GitHub by fast-forwarding: the PR's worktree,
+ * or every git branch of its stack. Syncs the inbox first, since the desk
+ * reads the heads from it, and refuses while a thread runs in the worktree.
+ * Pressing Update again while it runs joins the running update
+ * (`isUpdating` locks the buttons). Resolves the outcome, or `null` when
+ * refused or failed.
+ */
+export function update(repoDir: string, checkout: PrCheckout): Promise<UpdateOutcome | null> {
+  return inFlight(repoDir, updateTarget(checkout), () => runUpdate(repoDir, checkout), "update");
+}
+
+async function runUpdate(repoDir: string, checkout: PrCheckout): Promise<UpdateOutcome | null> {
+  const name = checkout.mainCheckout ? "the main clone" : basename(checkout.path);
+  try {
+    const running = await runningIn(projects(), checkout.path).catch(() => [] as string[]);
+    if (running.length > 0) {
+      toastError(`A thread is running in ${name}. Update once it finishes`);
+      return null;
+    }
+    const subject = checkout.stack === null ? `#${checkout.number}` : "the stack";
+    const progress = toastProgress(`Updating ${subject}`, `Fetching from GitHub into ${name}`);
+    let outcome: UpdateOutcome;
+    try {
+      await syncInbox(repoDir).catch(() => undefined);
+      outcome = await commands.reviewUpdateCheckout(repoDir, checkout.number);
+    } finally {
+      toaster.dismiss(progress);
+    }
+    announceUpdate(subject, outcome);
+    return outcome;
+  } catch (cause) {
+    toastFailure(cause);
+    return null;
+  }
+}
+
+function announceUpdate(subject: string, outcome: UpdateOutcome): void {
+  const { moved, kept, checkouts } = outcome;
+  // A stack's branch away from the worktree says why through `kept`; the
+  // branch the worktree is on, and a lone PR, through their blocker.
+  const blocked = checkouts.filter(
+    (checkout) =>
+      hasNewCommits(checkout) && checkout.updateBlocker !== null && (checkout.stack === null || checkout.onPrBranch),
+  );
+  if (moved.length > 0) {
+    const commits = moved.reduce((sum, entry) => sum + entry.commits, 0);
+    const description =
+      moved.length === 1
+        ? `${moved[0].branch}: ${commits} new commit${commits === 1 ? "" : "s"}`
+        : moved.map((entry) => `${entry.branch} +${entry.commits}`).join(", ");
+    toaster.success({ title: `Updated ${subject}`, description });
+  } else if (kept.length === 0 && blocked.length === 0) {
+    toaster.success({ title: `${subject[0].toUpperCase()}${subject.slice(1)} is up to date` });
+  }
+  for (const checkout of blocked) {
+    const blocker = checkout.updateBlocker;
+    if (!blocker) continue;
+    toaster.warning({ title: `#${checkout.number} left as it is`, description: blockerLine(blocker, checkout) });
+  }
+  for (const { branch, reason } of kept) toaster.warning({ title: `${branch} left as it is`, description: reason });
 }
 
 /** How long a stack switch waits between looks at the running threads. */

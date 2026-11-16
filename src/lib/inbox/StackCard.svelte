@@ -14,6 +14,7 @@
   import type { InboxRow, People, PersonFacet, StackGroup } from "$lib/inbox/inbox";
   import { isRowControl } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import { canUpdate, newCommitsLabel, updateHint } from "$lib/review/checkoutSync";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import WorktreeBadge from "$lib/review/WorktreeBadge.svelte";
   import { behindLabel } from "$lib/stack/stack";
@@ -27,6 +28,9 @@
     checkout = null,
     checkoutKnown = false,
     checkingOut = false,
+    stale = [],
+    updating = false,
+    onUpdate,
     threadCount = 0,
     onOpenStack,
     onRestack,
@@ -46,6 +50,12 @@
     checkoutKnown?: boolean;
     /** Check out stack is running: the button locks until it finishes. */
     checkingOut?: boolean;
+    /** The stack's checked-out PRs GitHub has commits for that aren't here. */
+    stale?: PrCheckout[];
+    /** Update is running: the button locks until it finishes. */
+    updating?: boolean;
+    /** Fast-forward every branch of the stack that GitHub has moved. */
+    onUpdate?: () => void;
     threadCount?: number;
     onOpenStack?: () => void;
     onRestack?: () => void;
@@ -65,6 +75,15 @@
   const count = $derived(group.stack.prs.filter((entry) => entry.state === "open").length);
   const behindText = $derived(behindLabel(group.stack.baseRef, behind));
   const opens = $derived(mine && !!onOpenStack);
+  const updatable = $derived(stale.some(canUpdate));
+  const staleText = $derived(stale.length === 1 ? newCommitsLabel(stale[0]) : `${stale.length} PRs behind GitHub`);
+  const updateTitle = $derived(
+    updatable
+      ? "Fast-forward each git branch GitHub has moved"
+      : stale.length > 0
+        ? `#${stale[0].number}: ${updateHint(stale[0])}`
+        : undefined,
+  );
 
   function onclick(event: MouseEvent) {
     if (opens && !isRowControl(event.target)) onOpenStack?.();
@@ -80,6 +99,22 @@
 
 {#snippet onDisk()}
   <WorktreeBadge variant="chip" {checkout} known={checkoutKnown} noneHint="Check out stack creates one." />
+  {#if stale.length > 0 && onUpdate}
+    <button
+      type="button"
+      class="btn btn-sm preset-tonal-warning text-xs"
+      title={updateTitle}
+      disabled={updating || !updatable}
+      aria-busy={updating}
+      onclick={onUpdate}
+    >
+      {#if updating}
+        <RefreshIcon spinning size={12} />Updating…
+      {:else}
+        Update · {staleText}
+      {/if}
+    </button>
+  {/if}
   {#if checkoutKnown && !checkout && onCheckOut}
     <button
       type="button"

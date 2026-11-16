@@ -16,6 +16,7 @@
 
 use std::path::Path;
 
+use super::check_out::Move;
 use super::ReviewDesk;
 use crate::git::{checkouts as checkouts_git, stack as git};
 use crate::review::checkout_types::{CheckOutOutcome, PrCheckout};
@@ -33,6 +34,16 @@ impl ReviewDesk {
     pub(super) async fn check_out_stack_input(
         &self,
         input: StackInput,
+    ) -> Result<CheckOutOutcome, String> {
+        self.check_out_stack_as(input, Move::Auto).await
+    }
+
+    /// `check_out_stack_input`, with the checked-out branch moved as `how`
+    /// says: Update also moves an adopted stack worktree.
+    pub(super) async fn check_out_stack_as(
+        &self,
+        input: StackInput,
+        how: Move,
     ) -> Result<CheckOutOutcome, String> {
         let Some(top) = input.open_prs().last().map(|pr| (*pr).clone()) else {
             return Err("This stack has no open pull requests".to_string());
@@ -95,7 +106,7 @@ impl ReviewDesk {
             }
         }
         let checkout = self
-            .settle_stack(&input, &path, adopted, top.number)
+            .settle_stack(&input, &path, adopted, top.number, how)
             .await?;
         let (local_stack, local_stack_warning) = if adopted {
             (false, None)
@@ -128,7 +139,8 @@ impl ReviewDesk {
         }
         let purpose = WorktreePurpose::stack(&self.repo_key(), &input);
         self.record_stack_worktree(&path, &purpose).await?;
-        self.settle_stack(&input, &path, true, number).await
+        self.settle_stack(&input, &path, true, number, Move::Auto)
+            .await
     }
 
     /// The stack's worktree as stored: a row of one of its open PRs whose
@@ -179,8 +191,9 @@ impl ReviewDesk {
         path: &str,
         adopted: bool,
         number: i64,
+        how: Move,
     ) -> Result<PrCheckout, String> {
-        if !adopted {
+        if !adopted || how == Move::Explicit {
             let moving_path = path.to_string();
             let current = self
                 .blocking("Reading the worktree failed", move |desk| {
@@ -194,7 +207,7 @@ impl ReviewDesk {
                 .into_iter()
                 .find(|pr| Some(&pr.head_ref) == current.as_ref())
             {
-                self.synced_pr_checkout(pr.number, Some(pr.head_sha.clone()))
+                self.synced_pr_checkout(pr.number, Some(pr.head_sha.clone()), how)
                     .await?;
             }
         }

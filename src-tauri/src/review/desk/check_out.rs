@@ -92,6 +92,15 @@ pub(super) struct InUse {
     pub(super) main_clone: bool,
 }
 
+/// Who moves a worktree to its PR's head: Pingex on its own (Check out,
+/// linking a thread, an agent review), or the user pressing Update, which
+/// also moves what Pingex never moves on its own (ADR 0008).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Move {
+    Auto,
+    Explicit,
+}
+
 impl ReviewDesk {
     fn home(&self) -> Result<&str, String> {
         self.home_dir
@@ -276,7 +285,7 @@ impl ReviewDesk {
     async fn check_out_lone(&self, target: CheckoutTarget) -> Result<CheckOutOutcome, String> {
         let key = self.repo_key();
         if let Some(row) = self.live_row(target.number).await? {
-            let checkout = self.synced(row, Some(&target.head_sha)).await?;
+            let checkout = self.synced(row, Some(&target.head_sha), Move::Auto).await?;
             return Ok(checked_out(checkout, false));
         }
         let moving = target.clone();
@@ -425,12 +434,16 @@ impl ReviewDesk {
     }
 
     /// `row`'s checkout, having recorded `head` as the PR's and brought the
-    /// worktree level with it where that is safe. Best effort: a PR that
-    /// can't be fetched just reports where it is.
+    /// worktree level with it where that is safe. Moving on its own
+    /// (`Move::Auto`) is best effort and leaves adopted worktrees alone: a PR
+    /// that can't be fetched just reports where it is. Update
+    /// (`Move::Explicit`) moves adopted worktrees and the main clone too, and
+    /// says when the move failed.
     pub(super) async fn synced(
         &self,
         row: StoredCheckout,
         head: Option<&str>,
+        how: Move,
     ) -> Result<PrCheckout, String> {
         let row = match head.filter(|head| !head.is_empty()) {
             Some(head) if row.head_sha.as_deref() != Some(head) => {
@@ -448,14 +461,17 @@ impl ReviewDesk {
             }
             _ => row,
         };
-        if !row.adopted {
+        if !row.adopted || how == Move::Explicit {
             if let Some(head) = row.head_sha.clone() {
                 let moving = row.clone();
-                let _ = self
+                let moved = self
                     .blocking("Updating the worktree failed", move |desk| {
-                        desk.follow_head(&moving, &head)
+                        desk.follow_head(&moving, &head, how)
                     })
                     .await;
+                if how == Move::Explicit {
+                    moved?;
+                }
             }
         }
         self.describe(row).await
@@ -467,9 +483,10 @@ impl ReviewDesk {
         &self,
         number: i64,
         head: Option<String>,
+        how: Move,
     ) -> Result<Option<PrCheckout>, String> {
         match self.live_row(number).await? {
-            Some(row) => Ok(Some(self.synced(row, head.as_deref()).await?)),
+            Some(row) => Ok(Some(self.synced(row, head.as_deref(), how).await?)),
             None => Ok(None),
         }
     }
@@ -494,17 +511,18 @@ impl ReviewDesk {
     }
 
     /// Bring `row`'s worktree level with the PR head `sha` by fast-forwarding,
-    /// when nothing can be lost by it: a linked worktree, on the PR's own
-    /// branch, with no local changes, whose HEAD `sha` contains. Otherwise it
-    /// stays where it is, and `PrCheckout` reports how it differs.
-    fn follow_head(&self, row: &StoredCheckout, sha: &str) -> Result<(), String> {
+    /// when nothing can be lost by it: on the PR's own branch, with no local
+    /// changes, whose HEAD `sha` contains, and (unless Update asked for it,
+    /// `Move::Explicit`) a linked worktree. Otherwise it stays where it is,
+    /// and `PrCheckout` reports how it differs.
+    fn follow_head(&self, row: &StoredCheckout, sha: &str, how: Move) -> Result<(), String> {
         let dir = Path::new(&row.path);
         let Some(head) = git::head_of(&self.host, dir)? else {
             return Ok(());
         };
         let branch = git::branch_of(&self.host, dir)?;
         if head == sha
-            || !git::is_linked_worktree(&self.host, dir)?
+            || (how == Move::Auto && !git::is_linked_worktree(&self.host, dir)?)
             || branch.is_none()
             || !is_own_branch(row, branch.as_deref())
             || !git::is_clean(&self.host, dir)?

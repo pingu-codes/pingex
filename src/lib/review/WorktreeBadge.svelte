@@ -5,7 +5,7 @@
   worktree" for a PR it hasn't looked up.
 -->
 <script lang="ts">
-  import { Folder, FolderGit2 } from "@lucide/svelte";
+  import { ArrowDown, Folder, FolderGit2 } from "@lucide/svelte";
   import TooltipAnchor from "$lib/components/TooltipAnchor.svelte";
   import { worktreeBadge } from "$lib/review/worktreeBadge";
   import type { PrCheckout } from "$lib/types";
@@ -57,12 +57,26 @@
   >
     {#if variant === "icon"}
       {@render glyph(13)}
+      {#if facts.behind}
+        <span
+          class="absolute -right-1 -bottom-1 rounded-full bg-surface-50-950 text-warning-600-400"
+          data-worktree-behind
+          aria-hidden="true"
+        >
+          <ArrowDown size={9} strokeWidth={3} />
+        </span>
+      {/if}
       {#if facts.holdsWork}
         <span class="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-warning-500" aria-hidden="true"></span>
       {/if}
     {:else}
       {@render glyph(10)}
       <span class="max-w-40 truncate">{facts.name}</span>
+      {#if facts.behind}
+        <span class="inline-flex shrink-0 items-center text-warning-700-300" data-worktree-behind>
+          <ArrowDown size={10} aria-hidden="true" />{facts.behind}
+        </span>
+      {/if}
       {#if facts.holdsWork}
         <span class="size-1.5 shrink-0 rounded-full bg-warning-500" aria-hidden="true"></span>
       {/if}

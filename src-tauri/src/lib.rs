@@ -777,6 +777,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             review::stack_commands::review_delete_merged_branches,
             review::checkout_commands::review_check_out,
             review::checkout_commands::review_check_out_stack,
+            review::checkout_commands::review_update_checkout,
+            review::checkout_commands::review_fetch_checkout_heads,
             review::checkout_commands::review_adopt_worktree,
             review::checkout_commands::review_switch_stack_branch,
             review::checkout_commands::review_pr_checkout,

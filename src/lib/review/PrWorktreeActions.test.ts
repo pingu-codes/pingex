@@ -17,28 +17,66 @@ const worktree = (overrides: Partial<PrCheckout> = {}): PrCheckout => ({
   onPrBranch: true,
   mainCheckout: false,
   stack: null,
+  sync: "upToDate",
+  updateBlocker: null,
   ...overrides,
 });
 
 describe("a PR's worktree actions", () => {
-  it("says nothing about a level, clean worktree but still offers work", () => {
-    render(PrWorktreeActions, { checkout: worktree(), mine: false, onWork: vi.fn(), onPush: vi.fn() });
+  it("says a level, clean worktree is up to date and still offers work", () => {
+    render(PrWorktreeActions, {
+      checkout: worktree(),
+      mine: false,
+      onWork: vi.fn(),
+      onPush: vi.fn(),
+      onUpdate: vi.fn(),
+    });
     expect(screen.getByRole("button", { name: "Work on this PR" })).toBeInTheDocument();
+    expect(screen.getByText("Up to date")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Push to PR" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/local commit|Uncommitted|Behind/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Update/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/local commit|Uncommitted|behind/)).not.toBeInTheDocument();
+  });
+
+  it("offers Update when the PR has new commits", async () => {
+    const onUpdate = vi.fn();
+    render(PrWorktreeActions, { checkout: worktree({ behind: 3, sync: "behind" }), mine: false, onUpdate });
+    const button = screen.getByRole("button", { name: "Update · 3 new commits" });
+    expect(button).toHaveAttribute("title", "Fast-forward 3 new commits from the PR");
+    await userEvent.click(button);
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("says why Update can't run, and locks it while it runs", () => {
+    const { unmount } = render(PrWorktreeActions, {
+      checkout: worktree({ behind: 1, sync: "behind", dirty: true, updateBlocker: "dirty" }),
+      mine: false,
+      onUpdate: vi.fn(),
+    });
+    const blocked = screen.getByRole("button", { name: "Update · 1 new commit" });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAttribute("title", "Commit or stash your changes first");
+    unmount();
+    render(PrWorktreeActions, {
+      checkout: worktree({ sync: "notFetched" }),
+      mine: false,
+      updating: true,
+      onUpdate: vi.fn(),
+    });
+    expect(screen.getByRole("button", { name: "Updating…" })).toHaveAttribute("aria-busy", "true");
   });
 
   it("shows what the worktree holds that the PR doesn't, and pushes it", async () => {
     const onPush = vi.fn();
     render(PrWorktreeActions, {
-      checkout: worktree({ ahead: 2, behind: 1, dirty: true }),
+      checkout: worktree({ ahead: 2, behind: 1, dirty: true, sync: "diverged", updateBlocker: "localCommits" }),
       mine: false,
       onWork: vi.fn(),
       onPush,
     });
     expect(screen.getByText("2 local commits")).toBeInTheDocument();
     expect(screen.getByText("Uncommitted changes")).toBeInTheDocument();
-    expect(screen.getByText("Behind PR by 1")).toBeInTheDocument();
+    expect(screen.getByText("1 behind")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Push to PR" }));
     expect(onPush).toHaveBeenCalledOnce();
   });

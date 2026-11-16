@@ -11,6 +11,7 @@ import type {
   PrLink,
   PrStack,
   RepositorySettings,
+  UpdateOutcome,
   WorktreeContext,
 } from "$lib/types";
 import type { DeskCommands } from "./commands";
@@ -290,6 +291,27 @@ export const checkoutCommands = {
   },
   reviewWorktreeContext: (dir) => contextAt(dir),
   reviewPruneClosed: () => ({ removedCheckouts: [], closed: [] }),
+  reviewFetchCheckoutHeads: () => [],
+  reviewUpdateCheckout(repoDir, number) {
+    const row = desk().checkouts.get(key(repoDir, number));
+    if (!row) throw new Error(`Check out #${number} first`);
+    const together = row.stack === null ? [row] : rows(repoDir).filter((other) => other.stack === row.stack);
+    const moved: UpdateOutcome["moved"] = [];
+    const checkouts = together.map((other) => {
+      const level = other.sync === "upToDate" || other.sync === "ahead";
+      if (level || other.updateBlocker) return { ...other };
+      const branch = other.onPrBranch ? (other.gitBranch ?? `pr/${other.number}`) : `pr/${other.number}`;
+      moved.push({ number: other.number, branch, commits: Math.max(other.behind, 1) });
+      const pr = liveRepo(repoDir).inbox.prs.find((candidate) => candidate.number === other.number);
+      return put(repoDir, {
+        ...other,
+        behind: 0,
+        sync: "upToDate",
+        headSha: other.onPrBranch ? (pr?.headSha ?? other.headSha) : other.headSha,
+      });
+    });
+    return { checkouts, moved, kept: [] };
+  },
   reviewLinkThread(repoDir, threadId, number) {
     const row = desk().checkouts.get(key(repoDir, number));
     if (!row) throw new Error(`Check out #${number} first`);

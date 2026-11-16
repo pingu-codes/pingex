@@ -1,7 +1,7 @@
 /**
  * Seam rules `bun run check` holds, beyond the type checker: commands that
- * only one module may call. A PR gets onto disk, and a stack's worktree
- * switches PR, through `src/lib/review/prOnDisk.ts` alone (the preview
+ * only one module may call. A PR gets onto disk, a stack's worktree
+ * switches PR, and a checkout is updated, through `src/lib/review/prOnDisk.ts` alone (the preview
  * desk's fakes aside), so every caller shares its adopt dialog, Undo toast,
  * setup and running-thread wait.
  */
@@ -10,7 +10,8 @@ import { join, relative } from "node:path";
 
 const SEAMS: { pattern: RegExp; allowed: (path: string) => boolean; owner: string }[] = [
   {
-    pattern: /\.(?:reviewCheckOut|reviewCheckOutStack|reviewAdoptWorktree|reviewSwitchStackBranch)\s*\(/,
+    pattern:
+      /\.(?:reviewCheckOut|reviewCheckOutStack|reviewAdoptWorktree|reviewSwitchStackBranch|reviewUpdateCheckout)\s*\(/,
     allowed: (path) => path === "src/lib/review/prOnDisk.ts" || path.startsWith("src/lib/services/preview/"),
     owner: "src/lib/review/prOnDisk.ts",
   },

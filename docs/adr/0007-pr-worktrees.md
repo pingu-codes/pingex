@@ -51,8 +51,15 @@ separate answers.
 5. **Nothing discards work.** A worktree moves only by fast-forward: on a
    branch, clean, in a linked worktree, and contained by the new head. Otherwise
    it stays and `PrCheckout` reports `ahead`, `behind` and `dirty`. The main
-   clone is never moved. The branch chip refuses to strand commits made on no
+   clone is never moved on Pingex's own initiative. The branch chip refuses to strand commits made on no
    branch. A branch with commits the PR lacks is used as it is, never reset.
+   *Amended Nov 2026:* `PrCheckout` also carries `sync` (up to date, behind,
+   ahead, diverged, or a head not fetched yet) and the `update_blocker` that
+   stops a fast-forward. Each inbox sync fetches the heads checked-out PRs
+   moved to (`review_fetch_checkout_heads`), which moves nothing. The user's
+   **Update** (`review_update_checkout`) fast-forwards by these same rules,
+   for a stack's PR every branch of the stack, and is the one thing that also
+   moves the main clone (see ADR 0008, point 4).
 
 6. **Cleanup proves before it removes.** Seven days after a PR closes, a managed
    worktree goes only if it has no uncommitted or untracked files and no commits

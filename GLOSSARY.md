@@ -244,6 +244,16 @@ for it ("Check out first"). When the git branch is already checked out
 somewhere, Check out offers to adopt that worktree (**Adopted worktree**).
 _Avoid_: step up, checkout step, create worktree
 
+**Update** (a checkout):
+Bringing a checked-out PR level with its head on GitHub, when the user asks:
+the PR's worktree, or for a Stack's PR every git branch of the stack and the
+**Stack worktree**. Update only fast-forwards. A worktree with uncommitted
+changes, commits the PR lacks, another branch checked out or a rebase stopped
+stays where it is, and the reason shows where Update is offered. Update also
+moves an **Adopted worktree**, which Pingex never moves on its own. Each inbox
+sync fetches the new heads so the checkout can say how far behind it is.
+_Avoid_: pull (Pingex never merges), sync (the inbox's word), refresh
+
 **PR worktree**:
 The worktree a lone pull request is checked out in, at its head, where agents
 and people can build, run and commit. Your own same-repository PR goes on its
@@ -265,8 +275,9 @@ _Avoid_: stack checkout (that's the action), per-PR stack worktree
 **Adopted worktree**:
 A worktree Check out found the PR's git branch already checked out in, and that
 the user chose to use as the PR's (or the Stack's) worktree, the main clone
-included. It stays the user's: Pingex never switches its branch, brings it up
-to date or removes it; cleanup only forgets it.
+included. It stays the user's: Pingex never switches its branch or removes it,
+and brings it up to date only when the user presses **Update**; cleanup only
+forgets it.
 _Avoid_: existing worktree, imported worktree
 
 **Position** (in a **Stack**):

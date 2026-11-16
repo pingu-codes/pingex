@@ -60,6 +60,69 @@ pub(crate) struct PrCheckout {
     pub(crate) main_checkout: bool,
     /// GitHub's number for the stack whose worktree this is.
     pub(crate) stack: Option<i64>,
+    /// How the PR's git branch here stands against the PR's head.
+    pub(crate) sync: CheckoutSync,
+    /// Why Update can't bring the branch level with the PR's head, when it
+    /// is not level.
+    pub(crate) update_blocker: Option<UpdateBlocker>,
+}
+
+/// How a checked-out PR's git branch stands against the PR's head on GitHub,
+/// as of the last inbox sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CheckoutSync {
+    /// At the PR's head, or nothing to compare with.
+    UpToDate,
+    /// Missing commits the PR has (`behind` of them), and nothing more.
+    Behind,
+    /// Commits the PR lacks (`ahead` of them), and nothing missing.
+    Ahead,
+    /// Both: commits of its own and commits the PR has.
+    Diverged,
+    /// The PR's head moved to a commit not fetched yet, so it can't be
+    /// counted against.
+    NotFetched,
+}
+
+/// Why Update leaves a PR's git branch where it is. Update only ever
+/// fast-forwards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum UpdateBlocker {
+    /// Uncommitted or untracked files in the worktree.
+    Dirty,
+    /// The branch has commits the PR lacks.
+    LocalCommits,
+    /// The worktree is on another git branch than the PR's.
+    OffPrBranch,
+    /// The worktree is not on a git branch.
+    Detached,
+    /// A rebase is stopped in the worktree.
+    RebaseInProgress,
+}
+
+/// What Update did to a checked-out PR (for a stack's PR, the whole stack).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateOutcome {
+    /// Each PR updated, as it is on disk now: the one asked for, or every
+    /// open PR of its stack.
+    pub(crate) checkouts: Vec<PrCheckout>,
+    /// The git branches that moved.
+    pub(crate) moved: Vec<MovedBranch>,
+    /// A stack's git branches left where they were, and why.
+    pub(crate) kept: Vec<KeptBranch>,
+}
+
+/// A git branch Update fast-forwarded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MovedBranch {
+    pub(crate) number: i64,
+    pub(crate) branch: String,
+    /// The commits it gained.
+    pub(crate) commits: i64,
 }
 
 /// What Check out did.

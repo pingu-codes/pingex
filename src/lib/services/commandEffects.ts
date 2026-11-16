@@ -141,6 +141,7 @@ export const EFFECTS: Record<AnnouncedCommand, CommandEffect> = {
   reviewCheckOut: GITHUB,
   reviewCheckOutStack: GITHUB,
   reviewSwitchStackBranch: GITHUB,
+  reviewUpdateCheckout: GITHUB,
   reviewPushToPr: GITHUB,
   reviewRerunFailedChecks: GITHUB,
   reviewRestack: GITHUB,
@@ -179,7 +180,9 @@ export const EFFECTS: Record<AnnouncedCommand, CommandEffect> = {
   reviewLinkThread: { changes: ["profile"], stale: ["reviewBranchProgress"] },
   reviewMoveThreadToPr: { changes: ["profile"], stale: ["reviewBranchProgress"] },
   reviewLinkClone: { changes: ["profile"], stale: ["reviewBranchProgress", "reviewProviderStatus"] },
-  reviewFetchPrs: { changes: ["prRefs"] },
+  // A fetched head lets a checkout count the commits it is behind.
+  reviewFetchPrs: { changes: ["prRefs"], stale: ["reviewPrCheckout", "reviewPrCheckouts"] },
+  reviewFetchCheckoutHeads: { changes: ["prRefs"], stale: ["reviewPrCheckout", "reviewPrCheckouts"] },
   // Runs after every inbox sync: closed PRs' refs, links and worktrees.
   reviewPruneClosed: { changes: ["prRefs", "profile"], stale: ["reviewPrCheckout", "reviewPrCheckouts"] },
   reviewCloneRepository: { changes: ["clone"] },

@@ -7,6 +7,7 @@
   import type { MenuEntry } from "$lib/components/actionMenu";
   import { RING_CLASS, TONE_CLASS } from "$lib/inbox/badges";
   import { ciBadge, reviewBadge, stateTone } from "$lib/inbox/inbox";
+  import { hasNewCommits, syncLine, updateHint } from "$lib/review/checkoutSync";
   import WorktreeBadge from "$lib/review/WorktreeBadge.svelte";
   import type { InboxPr, PrCheckout, StackBranch, StackInputPr } from "$lib/types";
   import { plural, shortSha } from "$lib/utils/format";
@@ -137,6 +138,12 @@
             {/if}
             {#if branch?.unpushed}
               <span>·</span><span class="text-warning-600-400">Not pushed</span>
+            {/if}
+            {#if checkout && hasNewCommits(checkout)}
+              <span>·</span
+              ><span class="text-warning-600-400" title={updateHint(checkout)} data-branch-behind
+                >{syncLine(checkout, "GitHub")}</span
+              >
             {/if}
             {#if drift}
               <span>·</span><span class="text-warning-600-400">{drift}</span>

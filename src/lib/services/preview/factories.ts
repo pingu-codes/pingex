@@ -328,6 +328,8 @@ export function prCheckout(number: number, overrides: Partial<PrCheckout> = {}):
     onPrBranch: true,
     mainCheckout: false,
     stack: null,
+    sync: "upToDate",
+    updateBlocker: null,
     ...overrides,
   };
 }

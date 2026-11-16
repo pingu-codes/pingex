@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 use tokio::sync::Mutex;
 use turso::Database;
 
+use super::check_out::Move;
 use super::{pr_number, ReviewDesk, PROVIDER};
 use crate::git::objects;
 use crate::review::agent_prompt::{agent_review_prompt, PromptInput, SinceLastRun, FILE_BUDGET};
@@ -148,7 +149,7 @@ impl ReviewDesk {
         // starts: level with the PR's head now, not as the review was queued.
         let checkout = match (request.filed_under(), prs.last()) {
             (Some(target), Some(pr)) => self
-                .synced_pr_checkout(target.number, Some(pr.head_sha.clone()))
+                .synced_pr_checkout(target.number, Some(pr.head_sha.clone()), Move::Auto)
                 .await
                 .ok()
                 .flatten(),

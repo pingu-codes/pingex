@@ -15,8 +15,8 @@ use std::path::Path;
 
 use super::objects;
 use super::run::{
-    common_dir_of, lock_for_common_dir, redact_git_error, run_git, run_git_network, READ_TIMEOUT,
-    WRITE_TIMEOUT,
+    common_dir_of, lock_for_common_dir, redact_classified, redact_git_error, run_git,
+    run_git_network, READ_TIMEOUT, WRITE_TIMEOUT,
 };
 use crate::util::host::Host;
 
@@ -260,13 +260,17 @@ pub(crate) fn track_remote_branch(
 pub(crate) fn fast_forward(host: &Host, repo: &Path, dir: &Path, sha: &str) -> Result<(), String> {
     let sha = objects::require_sha(sha)?;
     with_lock(host, repo, || {
-        git_ok(
+        let output = run_git(
             host,
             dir,
             &["merge", "--quiet", "--ff-only", sha],
-            "Could not update the worktree",
-        )
-        .map(drop)
+            WRITE_TIMEOUT,
+        )?;
+        if output.ok {
+            Ok(())
+        } else {
+            Err(redact_classified("Could not update the worktree", &output))
+        }
     })
 }
 

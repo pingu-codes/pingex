@@ -239,6 +239,8 @@ function build(seed: DeskSeed): DeskState {
           onPrBranch: worktree.branch === pr?.headRef,
           mainCheckout: false,
           stack: stack.number,
+          sync: "upToDate",
+          updateBlocker: null,
         });
       }
     }

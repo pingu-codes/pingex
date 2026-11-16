@@ -59,6 +59,7 @@ mod stack_worktree;
 mod sync;
 #[cfg(test)]
 mod test_support;
+mod update;
 mod viewed;
 
 pub(crate) use agent_reviews::{active_agent_reviews, claim_agent_reviews};

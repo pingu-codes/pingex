@@ -14,7 +14,7 @@ use super::check_out::is_managed_branch;
 use super::ReviewDesk;
 use crate::git::checkouts as git;
 use crate::git::worktrees::{self, STATUS_PARALLELISM};
-use crate::review::checkout_types::PrCheckout;
+use crate::review::checkout_types::{CheckoutSync, PrCheckout, UpdateBlocker};
 use crate::storage::{self, StoredCheckout};
 use crate::util::host::Host;
 
@@ -25,6 +25,7 @@ pub(super) struct WorktreeFacts {
     pub(super) branch: Option<String>,
     pub(super) dirty: bool,
     pub(super) main_checkout: bool,
+    pub(super) rebasing: bool,
 }
 
 pub(super) fn read_facts(host: &Host, dir: &Path) -> Result<WorktreeFacts, String> {
@@ -33,6 +34,7 @@ pub(super) fn read_facts(host: &Host, dir: &Path) -> Result<WorktreeFacts, Strin
         branch: git::branch_of(host, dir)?,
         dirty: !git::is_clean(host, dir).unwrap_or(true),
         main_checkout: !git::is_linked_worktree(host, dir).unwrap_or(true),
+        rebasing: crate::git::stack::rebase_in_progress(host, dir),
     })
 }
 
@@ -58,17 +60,16 @@ impl ReviewDesk {
             .collect())
     }
 
-    /// Whether `row`'s PR is on its own branch in its worktree, and the
-    /// commits its branch there has and lacks against the PR's `head`. Away
-    /// from its own branch, HEAD says nothing about the PR, so the counts
-    /// come from the PR's local branch. A head not fetched yet can't be
-    /// counted against.
+    /// Whether `row`'s PR is on its own branch in its worktree, and how its
+    /// branch there stands against the PR's `head`. Away from its own branch,
+    /// HEAD says nothing about the PR, so the counts come from the PR's local
+    /// branch. A head not fetched yet can't be counted against.
     fn counts(
         &self,
         row: &StoredCheckout,
         head: Option<&str>,
         facts: &WorktreeFacts,
-    ) -> Result<(bool, i64, i64), String> {
+    ) -> Result<Standing, String> {
         let dir = Path::new(&row.path);
         let own = is_own_branch(row, facts.branch.as_deref());
         let tip = if own {
@@ -79,14 +80,24 @@ impl ReviewDesk {
                 None => None,
             }
         };
-        let (ahead, behind) = match (tip, head) {
-            (Some(tip), Some(head)) if tip == head => (0, 0),
+        let (ahead, behind, fetched) = match (tip, head) {
+            (Some(tip), Some(head)) if tip == head => (0, 0, true),
             (Some(tip), Some(head)) if git::has_commit(&self.host, dir, head)? => {
-                git::ahead_behind(&self.host, dir, head, &tip).unwrap_or((0, 0))
+                let (ahead, behind) =
+                    git::ahead_behind(&self.host, dir, head, &tip).unwrap_or((0, 0));
+                (ahead, behind, true)
             }
-            _ => (0, 0),
+            (Some(_), Some(_)) => (0, 0, false),
+            _ => (0, 0, true),
         };
-        Ok((own, ahead, behind))
+        let sync = sync_of(ahead, behind, fetched);
+        Ok(Standing {
+            own,
+            ahead,
+            behind,
+            sync,
+            blocker: blocker_of(row, own, ahead, sync, facts),
+        })
     }
 
     /// `row`'s checkout given what is on disk (`facts`) and the PR's `head`.
@@ -97,20 +108,22 @@ impl ReviewDesk {
         facts: WorktreeFacts,
         setup_command: Option<&String>,
     ) -> Result<PrCheckout, String> {
-        let (on_pr_branch, ahead, behind) = self.counts(row, head, &facts)?;
+        let standing = self.counts(row, head, &facts)?;
         Ok(PrCheckout {
             number: row.pr_number,
             path: row.path.clone(),
             head_sha: facts.head,
             git_branch: facts.branch.or(row.git_branch.clone()),
             setup_pending: (!row.setup_done).then(|| setup_command.cloned()).flatten(),
-            ahead,
-            behind,
+            ahead: standing.ahead,
+            behind: standing.behind,
             dirty: facts.dirty,
             adopted: row.adopted,
-            on_pr_branch,
+            on_pr_branch: standing.own,
             main_checkout: facts.main_checkout,
             stack: row.stack_number,
+            sync: standing.sync,
+            update_blocker: standing.blocker,
         })
     }
 
@@ -180,6 +193,54 @@ impl ReviewDesk {
         })
         .await
     }
+}
+
+/// How a PR's branch stands against its head (`PrCheckout`'s counts).
+struct Standing {
+    own: bool,
+    ahead: i64,
+    behind: i64,
+    sync: CheckoutSync,
+    blocker: Option<UpdateBlocker>,
+}
+
+fn sync_of(ahead: i64, behind: i64, fetched: bool) -> CheckoutSync {
+    match (fetched, ahead > 0, behind > 0) {
+        (false, _, _) => CheckoutSync::NotFetched,
+        (true, true, true) => CheckoutSync::Diverged,
+        (true, true, false) => CheckoutSync::Ahead,
+        (true, false, true) => CheckoutSync::Behind,
+        (true, false, false) => CheckoutSync::UpToDate,
+    }
+}
+
+/// Why Update can't fast-forward a branch that `sync` says is not level with
+/// the PR. A stack's PR away from the worktree's branch moves without the
+/// worktree (`catch_up_branches`), so only its own commits stop it.
+fn blocker_of(
+    row: &StoredCheckout,
+    own: bool,
+    ahead: i64,
+    sync: CheckoutSync,
+    facts: &WorktreeFacts,
+) -> Option<UpdateBlocker> {
+    if matches!(sync, CheckoutSync::UpToDate | CheckoutSync::Ahead) {
+        return None;
+    }
+    let stack = row.stack_number.is_some();
+    if ahead > 0 {
+        return Some(UpdateBlocker::LocalCommits);
+    }
+    if own && facts.rebasing {
+        return Some(UpdateBlocker::RebaseInProgress);
+    }
+    if !own {
+        return (!stack).then_some(UpdateBlocker::OffPrBranch);
+    }
+    if facts.branch.is_none() {
+        return Some(UpdateBlocker::Detached);
+    }
+    facts.dirty.then_some(UpdateBlocker::Dirty)
 }
 
 /// The facts of each of `paths`, a few at a time. One unreadable worktree

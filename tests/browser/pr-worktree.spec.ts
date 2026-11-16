@@ -16,6 +16,20 @@ async function setStackDirty(page: Page, dirty: boolean) {
   );
 }
 
+/** GitHub moved stack 7's PR `number` past its checkout: the desk reports it
+ *  behind by 2, with `fields` on top. */
+async function setStackPrBehind(page: Page, number: number, fields: Record<string, unknown> = {}) {
+  await page.evaluate(
+    async ([url, wanted, extra]) => {
+      const { desk } = await import(/* @vite-ignore */ url);
+      for (const row of desk().checkouts.values()) {
+        if (row.stack === 7 && row.number === wanted) Object.assign(row, { behind: 2, sync: "behind" }, extra);
+      }
+    },
+    ["/src/lib/services/preview/desk.ts", number, fields] as const,
+  );
+}
+
 async function openInbox(page: Page) {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.goto("/");
@@ -103,4 +117,41 @@ test("The Stack page switches its worktree to a PR through the desk, and refuses
   await page.getByRole("menuitem", { name: /^Check out/ }).click();
   await expect(page.getByText("harness-stack is on feat/driver-trait")).toBeVisible();
   await expect(lower.locator("[data-worktree-state='here']")).toBeVisible();
+});
+
+test("A checkout GitHub moved says so in the inbox, and Update brings it level", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto("/");
+  await setStackPrBehind(page, 412);
+  await page.getByRole("button", { name: "Pull requests" }).first().click();
+
+  const stack = page.getByRole("region", { name: /^Stack driver-trait/ });
+  const update = stack.getByRole("button", { name: "Update · 2 new commits" });
+  await expect(update).toBeEnabled();
+  await expect(update).toHaveAttribute("title", "Fast-forward each git branch GitHub has moved");
+  await expect(page.getByRole("listitem", { name: /^#412/ }).locator("[data-worktree-behind]")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("stack-behind.png") });
+
+  await update.click();
+  await expect(page.getByText("Updated the stack")).toBeVisible();
+  await expect(stack.getByRole("button", { name: /^Update/ })).toHaveCount(0);
+  await expect(page.getByRole("listitem", { name: /^#412/ }).locator("[data-worktree-behind]")).toHaveCount(0);
+});
+
+test("The Stack page says which branch is behind GitHub, and why Update can't move it", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto("/");
+  await setStackPrBehind(page, 412, { ahead: 1, sync: "diverged", updateBlocker: "localCommits" });
+  await page.getByRole("button", { name: "Pull requests" }).first().click();
+  await page.getByRole("button", { name: "Open stack driver-trait" }).click();
+
+  const panel = page.getByLabel("Worktree harness-stack", { exact: true });
+  await expect(panel).toContainText("#412 is behind GitHub");
+  const update = panel.getByRole("button", { name: "Update stack" });
+  await expect(update).toBeDisabled();
+  await expect(update).toHaveAttribute("title", "#412: Your local commit isn't on the PR: rebase it in the worktree");
+  await expect(page.getByRole("button", { name: /^#412/ }).locator("[data-branch-behind]")).toHaveText(
+    "2 new commits on GitHub, 1 local commit not on it",
+  );
+  await page.screenshot({ path: test.info().outputPath("stack-page-behind.png") });
 });
