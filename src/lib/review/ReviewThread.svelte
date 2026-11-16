@@ -183,7 +183,8 @@
   role="group"
   aria-label="Thread on {location}"
   id="thread-{thread.key}"
-  class="diff-inset overflow-hidden rounded-container border border-surface-200-800 bg-surface-100-900 text-xs"
+  tabindex="-1"
+  class="diff-inset overflow-hidden rounded-container border border-surface-200-800 bg-surface-100-900 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
 >
   {#each thread.comments as comment (comment.id)}
     <ActionMenu

@@ -1,10 +1,10 @@
 <script lang="ts">
   // Where a review thread sits and the lines it is about, above the thread
-  // away from the diff. The location opens the file in the diff.
+  // away from the diff. The location jumps to the thread in the diff.
   import type { CommentThread } from "$lib/review/review";
   import { contextRows, threadLocation } from "$lib/review/threadContext";
 
-  let { thread, onJump }: { thread: CommentThread; onJump: (path: string) => void } = $props();
+  let { thread, onJump }: { thread: CommentThread; onJump: (thread: CommentThread) => void } = $props();
 
   const rows = $derived(contextRows(thread));
 </script>
@@ -13,8 +13,9 @@
   <div class="flex items-center gap-2 bg-surface-100-900 px-2 py-1">
     <button
       type="button"
-      class="min-w-0 truncate font-mono text-[11px] text-surface-500 hover:underline"
-      onclick={() => onJump(thread.path)}
+      class="min-w-0 truncate rounded font-mono text-[11px] text-surface-500 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-primary-500"
+      title="Show in the diff"
+      onclick={() => onJump(thread)}
     >
       {threadLocation(thread)}
     </button>

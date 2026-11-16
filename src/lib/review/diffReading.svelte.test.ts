@@ -1,7 +1,7 @@
 import { flushSync, tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DiffReading } from "$lib/review/diffReading.svelte";
+import { DiffReading, REVIEW_SHORTCUTS } from "$lib/review/diffReading.svelte";
 import type { LineRange } from "$lib/review/reviewPage";
 import type { PrFile } from "$lib/types";
 
@@ -395,6 +395,44 @@ describe("the keys", () => {
     expect(pageKeys.nextPr).toHaveBeenCalledOnce();
     expect(at.press("n").defaultPrevented).toBe(false);
     expect(at.press("v").defaultPrevented).toBe(true);
+  });
+
+  it("n and m walk the unresolved threads and every comment, Shift going back, but not from a field", () => {
+    const at = page({ "a.ts": 1000 });
+    const walk = {
+      nextUnresolved: vi.fn(),
+      previousUnresolved: vi.fn(),
+      nextComment: vi.fn(),
+      previousComment: vi.fn(),
+    };
+    const press = (key: string, target: HTMLElement = document.body) => {
+      const event = new KeyboardEvent("keydown", { key, shiftKey: key !== key.toLowerCase(), cancelable: true });
+      Object.defineProperty(event, "target", { value: target });
+      at.reading.onKeydown(event, walk);
+      return event;
+    };
+    expect(press("n").defaultPrevented).toBe(true);
+    press("N");
+    press("m");
+    press("M");
+    expect(walk.nextUnresolved).toHaveBeenCalledOnce();
+    expect(walk.previousUnresolved).toHaveBeenCalledOnce();
+    expect(walk.nextComment).toHaveBeenCalledOnce();
+    expect(walk.previousComment).toHaveBeenCalledOnce();
+
+    const field = document.createElement("input");
+    document.body.append(field);
+    expect(press("m", field).defaultPrevented).toBe(false);
+    press("N", field);
+    field.remove();
+    expect(walk.nextComment).toHaveBeenCalledOnce();
+    expect(walk.previousUnresolved).toHaveBeenCalledOnce();
+    expect(REVIEW_SHORTCUTS.map((shortcut) => shortcut.keys)).toEqual(
+      expect.arrayContaining([
+        ["n", "⇧N"],
+        ["m", "⇧M"],
+      ]),
+    );
   });
 
   it("hands the page an Escape once nothing is selected, but not one pressed in a menu", () => {

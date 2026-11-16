@@ -8,6 +8,9 @@
     icon?: Component<{ size?: number; class?: string }>;
     title?: string;
     disabled?: boolean;
+    /** A count after the label that stands out (unresolved threads), with its
+     *  accessible name. */
+    badge?: { text: string; label: string };
   };
 </script>
 
@@ -84,6 +87,14 @@
             <span class="sr-only">{option.label}</span>
           {:else}
             {option.label}
+          {/if}
+          {#if option.badge}
+            <span
+              class="status-badge preset-filled-warning-500"
+              aria-label={option.badge.label}
+              title={option.badge.label}
+              >{option.badge.text}</span
+            >
           {/if}
         </SegmentedControl.ItemText>
         <SegmentedControl.ItemHiddenInput />

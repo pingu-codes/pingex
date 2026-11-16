@@ -17,7 +17,7 @@
 -->
 <script lang="ts">
   import { AlertTriangle, ArrowUp, ChevronLeft, PanelRightOpen, X } from "@lucide/svelte";
-  import { type Snippet, untrack } from "svelte";
+  import { type Snippet, tick, untrack } from "svelte";
   import { dialogStack, openDialog } from "$lib/app/dialogs.svelte";
   import type { PrMove } from "$lib/app/navigation.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
@@ -26,7 +26,9 @@
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import { peopleByLogin } from "$lib/inbox/inbox";
   import ChecksTab from "$lib/review/ChecksTab.svelte";
+  import CommentNavigator from "$lib/review/CommentNavigator.svelte";
   import ConversationTab from "$lib/review/ConversationTab.svelte";
+  import { type CommentStop, commentStops, lineInDiff, stepStop } from "$lib/review/commentNavigator";
   import { DiffReading, type PageKeys } from "$lib/review/diffReading.svelte";
   import FileDiff, { type LineSlot } from "$lib/review/FileDiff.svelte";
   import FileRail from "$lib/review/FileRail.svelte";
@@ -65,6 +67,7 @@
   import { commands } from "$lib/services/homeRouting";
   import { prefetch, query } from "$lib/services/queryCache.svelte";
   import { baseInput, driftLabel } from "$lib/stack/stack";
+  import { toaster } from "$lib/toaster";
   import type {
     CheckLog,
     GitHubPerson,
@@ -193,7 +196,8 @@
   const logs = submitState();
   const busy = $derived(review.busy || logs.busy);
   const failure = $derived(review.error ?? logs.error);
-  let lastUnresolved = -1;
+  /** The comment last jumped to: the Comments view marks it, and n and m walk on from it. */
+  let lastStop = $state<string | null>(null);
 
   const viewer = $derived(inbox?.viewer ?? "");
   const queue = $derived(upNext(inbox, number));
@@ -258,6 +262,23 @@
   });
   const viewedCount = $derived(files.filter((file) => viewed.has(file.path)).length);
   const unresolvedCount = $derived(threads.filter((thread) => !thread.resolved).length);
+  /** Every thread and pending entry in page order: the rail's Comments view, n and m. */
+  const stops = $derived(
+    commentStops(
+      threads,
+      pending.entries,
+      files.map((file) => file.path),
+      viewer,
+    ),
+  );
+  const pendingCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const entry of pending.entries) {
+      const path = entryLocation(entry).path;
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+    }
+    return counts;
+  });
 
   let opened = false;
   // Each time the detail lands; the first time, back to where the page was left.
@@ -556,27 +577,122 @@
     findRow = row ? { path, row } : null;
   }
 
+  // --- jumping to a comment ------------------------------------------------
+
+  /** Room kept above a card a jump lands on: the sticky failure note covers the view's top. */
+  const JUMP_MARGIN = 56;
+
+  function jumpToStop(stop: CommentStop): Promise<void> {
+    return stop.target.kind === "thread" ? jumpToThread(stop.target.thread) : jumpToEntry(stop.target.entry);
+  }
+
+  /** Go to a review thread on the Files tab: its file opened, the thread in
+   *  view, focused and flashed. One whose lines left the diff shows under its
+   *  file, and the page says so. */
+  async function jumpToThread(thread: CommentThread) {
+    lastStop = `thread:${thread.key}`;
+    if (!threadShown(thread, filter)) filter = "all";
+    const file = files.find((candidate) => candidate.path === thread.path);
+    const offDiff = !!file && !lineInDiff(file, (thread.side as DiffSide | null) ?? "RIGHT", thread.line);
+    const landed = await reveal(thread.path, [`thread-${thread.key}`]);
+    if (landed && offDiff) {
+      toaster.info({
+        title: "Outdated thread",
+        description: `Its lines are no longer in the diff of ${basename(thread.path)}, so it shows under the file.`,
+      });
+    }
+  }
+
+  /** Go to a pending entry's card, as `jumpToThread` does. A held reply's
+   *  card sits under its thread's line; without one, the thread. */
+  async function jumpToEntry(entry: PendingEntry) {
+    lastStop = `pending:${entry.id}`;
+    const at = entryLocation(entry);
+    const ids = [`pending-${entry.id}`];
+    if (entry.kind === "reply") {
+      ids.push(`thread-${entry.threadId}`);
+      const thread = threads.find((candidate) => candidate.key === entry.threadId);
+      if (thread && !threadShown(thread, filter)) filter = "all";
+    }
+    await reveal(at.path, ids, at.line === null ? null : { side: at.side, line: at.line });
+  }
+
+  /** Open `path` on the Files tab and bring the first of the cards `ids` that
+   *  is drawn into view, or else the diff line `line`. Whether it got there;
+   *  when it didn't, the page says why. */
+  async function reveal(path: string, ids: string[], line: { side: DiffSide; line: number } | null = null) {
+    if (!files.some((file) => file.path === path)) {
+      toaster.info({
+        title: "Not on this page",
+        description:
+          changes === "since"
+            ? `${path} has no changes since your review. Show all changes to reach it.`
+            : `${path} is not among the files shown.`,
+      });
+      return false;
+    }
+    // Opens the file, drawing its rows: a file's chunks with cards render at once.
+    reading.jumpTo(path);
+    await tick();
+    const within = scroller?.querySelector<HTMLElement>(`[data-file="${CSS.escape(path)}"]`);
+    const card = ids.map((id) => within?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)).find(Boolean);
+    const target =
+      card ??
+      (line ? within?.querySelector<HTMLElement>(`.ln[data-side="${line.side}"][data-line="${line.line}"]`) : null);
+    if (!target) {
+      toaster.info({ title: "Not in the diff", description: `That comment isn't on the diff of ${basename(path)}.` });
+      return false;
+    }
+    scrollToCard(target);
+    target.focus({ preventScroll: true });
+    flash(target);
+    reading.hold(path);
+    return true;
+  }
+
+  /** Centred when it fits, else its top just under the top of the view. By
+   *  hand: `scrollIntoView` would also move the page around the scroller. */
+  function scrollToCard(target: HTMLElement) {
+    if (!scroller) return;
+    const view = scroller.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    scroller.scrollTop += box.top - view.top - Math.max(JUMP_MARGIN, (view.height - box.height) / 2);
+  }
+
+  /** A ring that fades, so the eye finds the card; held still, then gone, with reduced motion. */
+  function flash(target: HTMLElement) {
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    target.animate?.([{ boxShadow: "0 0 0 3px var(--color-primary-500)" }, { boxShadow: "0 0 0 3px transparent" }], {
+      duration: 1500,
+      easing: still ? "step-end" : "ease-out",
+    });
+  }
+
   // --- the keyboard --------------------------------------------------------
 
-  function nextUnresolved() {
-    const unresolved = files.flatMap((file) =>
-      threads.filter((thread) => thread.path === file.path && !thread.resolved),
+  /** Walk the unresolved threads, or every comment the filter shows and the
+   *  pending entries, from the one last jumped to, in page order. */
+  function stepComments(step: 1 | -1, unresolvedOnly: boolean) {
+    const onPage = new Set(files.map((file) => file.path));
+    const walk = stops.filter(
+      (stop) =>
+        onPage.has(stop.path) &&
+        (unresolvedOnly
+          ? stop.state === "unresolved"
+          : stop.target.kind === "pending" || threadShown(stop.target.thread, filter)),
     );
-    if (unresolved.length === 0) return;
-    lastUnresolved = (lastUnresolved + 1) % unresolved.length;
-    const thread = unresolved[lastUnresolved];
-    reading.jumpTo(thread.path);
-    queueMicrotask(() => {
-      document.getElementById(`thread-${thread.key}`)?.scrollIntoView?.({ block: "center" });
-      reading.hold(thread.path);
-    });
+    const next = stepStop(walk, stops, lastStop, step);
+    if (next) void jumpToStop(next);
   }
 
   // The keys reading the files doesn't take.
   const pageKeys: PageKeys = {
     nextPr: () => walkQueue(1),
     previousPr: () => walkQueue(-1),
-    nextUnresolved,
+    nextUnresolved: () => stepComments(1, true),
+    previousUnresolved: () => stepComments(-1, true),
+    nextComment: () => stepComments(1, false),
+    previousComment: () => stepComments(-1, false),
     submit: () => void review.submit(),
     find: openFind,
     findNext: () => findBar?.next(),
@@ -730,6 +846,10 @@
             onJump={(path) => reading.jumpTo(path)}
             bind:collapsedDirs
             bind:overlay={filesOpen}
+            comments={commentNavigator}
+            commentCount={stops.length}
+            {unresolvedCount}
+            {pendingCounts}
           />
 
           <section aria-label="Diffs" data-find-root class="flex min-w-0 flex-1 flex-col gap-2.5 px-5 py-4">
@@ -796,7 +916,7 @@
                 {conversation}
                 {people}
                 {viewer}
-                onJump={(path) => reading.jumpTo(path)}
+                onJump={(thread) => void jumpToThread(thread)}
                 {threadCard}
                 isBusy={(key) => review.isBusy(key) || review.isBusy("submit")}
                 onEditComment={(comment, body) => editComment(comment, body)}
@@ -859,7 +979,7 @@
               staleBlockers={review.staleBlockers}
               onMoveToHead={() => review.moveToHead()}
               onSubmit={() => review.submit()}
-              onJump={(entry) => reading.jumpTo(entryLocation(entry).path)}
+              onJump={(entry) => void jumpToEntry(entry)}
               upNext={queue}
               {onOpenPr}
               {agentReview}
@@ -904,6 +1024,19 @@
     </div>
   {/if}
 </div>
+
+{#snippet commentNavigator()}
+  <CommentNavigator
+    {stops}
+    {people}
+    currentKey={lastStop}
+    onJump={(stop) => {
+      // Shown over the diffs, the rail gets out of the way of where it jumps.
+      filesOpen = false;
+      void jumpToStop(stop);
+    }}
+  />
+{/snippet}
 
 {#snippet threadCard(found: CommentThread)}
   <ReviewThread

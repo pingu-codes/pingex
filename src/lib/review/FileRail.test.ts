@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { createRawSnippet } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileCounts } from "$lib/review/reviewPage";
 import { saveFileRailCollapsed } from "$lib/review/reviewPrefs";
@@ -118,6 +119,45 @@ describe("FileRail", () => {
     expect(screen.queryByRole("navigation", { name: "Changed files" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand files" }));
     expect(screen.getByRole("navigation", { name: "Changed files" })).toBeInTheDocument();
+  });
+
+  it("marks a file's unresolved threads and pending entries beside its comment count", () => {
+    render(FileRail, {
+      files,
+      currentPath: null,
+      countsByPath: new Map<string, FileCounts>([["src/lib/a.ts", { comments: 3, unresolved: 2, findings: 0 }]]),
+      viewed: new Set<string>(),
+      onJump: vi.fn(),
+      pendingCounts: new Map([["src/lib/deep/b.ts", 1]]),
+    });
+    expect(screen.getByTitle("Comments")).toHaveTextContent("3");
+    expect(screen.getByLabelText("2 unresolved")).toHaveTextContent("2");
+    expect(row("a.ts")).toContainElement(screen.getByLabelText("2 unresolved"));
+    expect(row("b.ts")).toContainElement(screen.getByLabelText("1 pending"));
+    expect(row("README.md").querySelector("[aria-label$='unresolved'], [aria-label$='pending']")).toBeNull();
+  });
+
+  it("switches between the file tree and the comments, the switch counting them", async () => {
+    const user = userEvent.setup();
+    const comments = createRawSnippet(() => ({ render: () => "<p>the navigator</p>" }));
+    render(FileRail, {
+      files,
+      currentPath: null,
+      countsByPath: new Map<string, FileCounts>(),
+      viewed: new Set<string>(),
+      onJump: vi.fn(),
+      comments,
+      commentCount: 4,
+      unresolvedCount: 2,
+    });
+    expect(screen.getByRole("radio", { name: "File tree" })).toBeChecked();
+    expect(screen.queryByText("the navigator")).not.toBeInTheDocument();
+    const commentsRadio = screen.getByRole("radio", { name: "Comments 4 2 unresolved" });
+    await user.click(commentsRadio);
+    expect(commentsRadio).toBeChecked();
+    expect(screen.getByText("the navigator")).toBeInTheDocument();
+    expect(screen.getByText("a.ts")).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: /all folders/ })).not.toBeInTheDocument();
   });
 
   it("starts at the width last dragged to", () => {

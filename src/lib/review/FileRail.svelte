@@ -8,7 +8,8 @@
 <script lang="ts">
   import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, PanelLeftClose, PanelLeftOpen } from "@lucide/svelte";
   import { createTreeViewCollection, TreeView } from "@skeletonlabs/skeleton-svelte";
-  import { untrack } from "svelte";
+  import { type Snippet, untrack } from "svelte";
+  import Segmented from "$lib/components/Segmented.svelte";
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import { ancestorsOf, buildFileTree, directoryIds, type FileTreeNode } from "$lib/review/fileTree";
   import type { FileCounts } from "$lib/review/reviewPage";
@@ -31,6 +32,10 @@
     onJump,
     collapsedDirs = $bindable([]),
     overlay = $bindable(false),
+    comments,
+    commentCount = 0,
+    unresolvedCount = 0,
+    pendingCounts,
   }: {
     files: PrFile[];
     currentPath: string | null;
@@ -41,7 +46,27 @@
     collapsedDirs?: string[];
     /** Shown over the diffs below the rail's width; picking a file closes it. */
     overlay?: boolean;
+    /** The Comments view (`CommentNavigator`); with it the rail switches
+     *  between Files and Comments. */
+    comments?: Snippet;
+    /** Threads and pending entries, for the switch's label. */
+    commentCount?: number;
+    unresolvedCount?: number;
+    /** Pending entries per path, marked on the file's row. */
+    pendingCounts?: ReadonlyMap<string, number>;
   } = $props();
+
+  let railView = $state<"files" | "comments">("files");
+  const railViews = $derived([
+    // Not "Files": the page's own tab is named that.
+    { value: "files" as const, label: "File tree" },
+    {
+      value: "comments" as const,
+      label: `Comments ${commentCount}`,
+      badge:
+        unresolvedCount > 0 ? { text: String(unresolvedCount), label: `${unresolvedCount} unresolved` } : undefined,
+    },
+  ]);
 
   let width = $state(loadSize(WIDTH_KEY, 240, MIN_WIDTH, MAX_WIDTH));
   let folded = $state(loadFileRailCollapsed());
@@ -148,6 +173,7 @@
       {@const file = node.file}
       {@const counts = countsByPath.get(file.path)}
       {@const icon = fileIconFor(node.name)}
+      {@const pendingHere = pendingCounts?.get(file.path) ?? 0}
       <TreeView.Item
         class="menu-row gap-1.5 py-1 pr-2 pl-[calc(var(--depth)*12px+4px)] outline-none focus-visible:ring-1 focus-visible:ring-primary-500 focus-visible:ring-inset data-selected:bg-surface-200-800 data-selected:text-inherit"
         title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
@@ -161,6 +187,22 @@
         {/if}
         {#if counts?.comments}
           <span class="status-badge preset-tonal" title="Comments">{counts.comments}</span>
+        {/if}
+        {#if counts?.unresolved}
+          <span
+            class="status-badge preset-filled-warning-500"
+            aria-label="{counts.unresolved} unresolved"
+            title="{counts.unresolved} unresolved"
+            >{counts.unresolved}</span
+          >
+        {/if}
+        {#if pendingHere > 0}
+          <span
+            class="status-badge border border-dashed border-surface-400-600 text-surface-600-400"
+            aria-label="{pendingHere} pending"
+            title="{pendingHere} pending in your review"
+            >{pendingHere}</span
+          >
         {/if}
         {#if viewed.has(file.path)}
           <Check size={12} class="shrink-0 text-success-500" aria-label="Viewed" />
@@ -194,8 +236,19 @@
   >
     <nav aria-label="Changed files" class="sticky top-0 flex max-h-[100cqh] flex-col py-2">
       <div class="flex shrink-0 items-center gap-1 px-3 pb-1">
-        <span class="eyebrow grow">Files <span class="text-surface-500">{files.length}</span></span>
-        {#if dirs.length > 0}
+        {#if comments}
+          <Segmented
+            label="File tree or comments"
+            value={railView}
+            options={railViews}
+            onChange={(value) => (railView = value)}
+            fill
+            class="min-w-0 grow"
+          />
+        {:else}
+          <span class="eyebrow grow">Files <span class="text-surface-500">{files.length}</span></span>
+        {/if}
+        {#if railView === "files" && dirs.length > 0}
           <TooltipButton
             type="button"
             label={anyFolded ? "Expand all folders" : "Collapse all folders"}
@@ -219,7 +272,10 @@
           <PanelLeftClose size={14} aria-hidden="true" />
         </TooltipButton>
       </div>
-      <div bind:this={list} data-rail-scroll class="min-h-0 flex-1 overflow-y-auto px-2">
+      {#if comments && railView === "comments"}
+        <div data-comments-scroll class="min-h-0 flex-1 overflow-y-auto px-2">{@render comments()}</div>
+      {/if}
+      <div bind:this={list} data-rail-scroll hidden={railView !== "files"} class="min-h-0 flex-1 overflow-y-auto px-2">
         <TreeView
           {collection}
           expandedValue={expanded}
@@ -238,6 +294,11 @@
           <kbd class="kbd">]</kbd><kbd class="kbd">[</kbd>Next / previous file
         </div>
         <div class="flex items-center gap-1.5"><kbd class="kbd">v</kbd>Mark viewed and collapse</div>
+        {#if comments}
+          <div class="flex items-center gap-1.5">
+            <kbd class="kbd">n</kbd><kbd class="kbd">m</kbd>Next unresolved / comment
+          </div>
+        {/if}
       </div>
     </nav>
     <div

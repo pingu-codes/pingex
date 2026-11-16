@@ -32,8 +32,8 @@
     people: People;
     /** Who is reviewing: their own comments and reviews can be edited. */
     viewer?: string;
-    /** Go to a thread's file on the Files tab. */
-    onJump: (path: string) => void;
+    /** Go to a thread on the Files tab. */
+    onJump: (thread: CommentThread) => void;
     threadCard: Snippet<[CommentThread]>;
     /** A write is running under this key (`comment:<id>`, `review:<id>`). */
     isBusy?: (key: string) => boolean;

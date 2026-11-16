@@ -55,6 +55,9 @@ export type ReviewKeyCommand =
   | "nextFile"
   | "previousFile"
   | "nextUnresolved"
+  | "previousUnresolved"
+  | "nextComment"
+  | "previousComment"
   | "toggleViewed"
   | "comment"
   | "submit"
@@ -71,7 +74,8 @@ export type PageKeys = Partial<Record<ReviewKeyCommand, () => void>>;
 export const REVIEW_SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: ["j", "k"], label: "Next / previous PR" },
   { keys: ["]", "["], label: "Next / previous file" },
-  { keys: ["n"], label: "Next unresolved thread" },
+  { keys: ["n", "⇧N"], label: "Next / previous unresolved thread" },
+  { keys: ["m", "⇧M"], label: "Next / previous comment" },
   { keys: ["v"], label: "Viewed and collapse" },
   { keys: ["c"], label: "Comment on selected lines" },
   { keys: ["⌘↵"], label: "Submit review" },
@@ -416,6 +420,9 @@ function reviewKey(event: KeyboardEvent): ReviewKeyCommand | null {
     "]": "nextFile",
     "[": "previousFile",
     n: "nextUnresolved",
+    N: "previousUnresolved",
+    m: "nextComment",
+    M: "previousComment",
     v: "toggleViewed",
     c: "comment",
     "?": "help",

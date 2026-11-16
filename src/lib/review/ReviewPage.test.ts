@@ -8,6 +8,7 @@ import ReviewPage from "$lib/review/ReviewPage.svelte";
 import { commands } from "$lib/services/homeRouting";
 import { DESK_REPOS, THREADED_PR } from "$lib/services/preview/demoDesk";
 import { deskInbox } from "$lib/services/preview/desk";
+import { toaster } from "$lib/toaster";
 import type { CheckLog } from "$lib/types";
 
 vi.mock("$lib/services/homeRouting", async (importOriginal) => {
@@ -465,6 +466,74 @@ describe("ReviewPage", () => {
       "throw new Error",
     );
     expect(within(conversation).getAllByText("Outdated")).toHaveLength(1);
+  });
+
+  it("a thread's location in the conversation jumps to that thread on the Files tab", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await opened();
+    await user.click(screen.getByRole("radio", { name: /^Conversation/ }));
+    const conversation = screen.getByRole("region", { name: /^Conversation/ });
+    await user.click(within(conversation).getByRole("button", { name: "src/lib/loader.ts:4–6" }));
+
+    expect(screen.getByRole("radio", { name: /^Files/ })).toBeChecked();
+    const diffs = screen.getByRole("region", { name: "Diffs" });
+    const thread = within(diffs).getByRole("group", { name: "Thread on src/lib/loader.ts:6" });
+    await waitFor(() => expect(thread).toHaveFocus());
+  });
+
+  it("jumps from the rail's Comments to a resolved thread the filter hid", async () => {
+    const user = userEvent.setup();
+    const info = vi.spyOn(toaster, "info");
+    renderPage();
+    await opened();
+    await user.click(screen.getByRole("radio", { name: /^Unresolved/ }));
+    await user.click(screen.getByRole("radio", { name: /^Comments 3/ }));
+    await user.click(screen.getByRole("button", { name: /^Resolved 1/ }));
+    await user.click(within(screen.getByRole("region", { name: "Resolved threads" })).getByTitle(/^docs\/review\.md/));
+
+    // The filter shows every comment again, so the thread is there to land on.
+    expect(screen.getByRole("radio", { name: "All comments" })).toBeChecked();
+    const diffs = screen.getByRole("region", { name: "Diffs" });
+    await waitFor(() =>
+      expect(within(diffs).getByRole("group", { name: /^Thread on docs\/review\.md/ })).toHaveFocus(),
+    );
+    // Outdated, but its line is still in the diff: nothing to explain.
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
+  });
+
+  it("a jump from the Comments view closes the rail shown over the diffs", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await opened();
+    const toggle = screen.getByRole("button", { name: "File tree" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("radio", { name: /^Comments/ }));
+    await user.click(within(screen.getByRole("region", { name: "Unresolved threads" })).getAllByRole("button")[0]);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const diffs = screen.getByRole("region", { name: "Diffs" });
+    await waitFor(() =>
+      expect(within(diffs).getByRole("group", { name: "Thread on src/lib/loader.ts:4" })).toHaveFocus(),
+    );
+  });
+
+  it("n and Shift+N walk the unresolved threads, m every comment", async () => {
+    renderPage();
+    await opened();
+    const diffs = screen.getByRole("region", { name: "Diffs" });
+    const at = (name: string) => within(diffs).getByRole("group", { name });
+    fireEvent.keyDown(window, { key: "n" });
+    await waitFor(() => expect(at("Thread on src/lib/loader.ts:4")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "n" });
+    await waitFor(() => expect(at("Thread on src/lib/loader.ts:6")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "N", shiftKey: true });
+    await waitFor(() => expect(at("Thread on src/lib/loader.ts:4")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "M", shiftKey: true });
+    await waitFor(() =>
+      expect(within(diffs).getByRole("group", { name: /^Thread on docs\/review\.md/ })).toHaveFocus(),
+    );
   });
 
   it("replies from a thread in the conversation as from the diff", async () => {

@@ -459,8 +459,11 @@
 {/snippet}
 
 {#snippet pendingView(entry: PendingEntry)}
+  <!-- Focusable from script only: a jump to it lands focus here. -->
   <div
-    class="diff-inset flex items-start gap-2 rounded-container border border-dashed border-surface-300-700 p-2.5 text-xs"
+    id="pending-{entry.id}"
+    tabindex="-1"
+    class="diff-inset flex items-start gap-2 rounded-container border border-dashed border-surface-300-700 p-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
   >
     <span class="status-badge preset-tonal">Pending</span>
     <div class="min-w-0 grow">
