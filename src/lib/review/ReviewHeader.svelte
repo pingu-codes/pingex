@@ -4,7 +4,7 @@
   the actions. It scrolls away with the page, which measures it through `height`.
 -->
 <script lang="ts">
-  import { ChevronLeft, Ellipsis, Keyboard, PanelRight } from "@lucide/svelte";
+  import { ChevronLeft, Ellipsis, Keyboard, PanelLeft, PanelRight } from "@lucide/svelte";
   import { Popover, Portal } from "@skeletonlabs/skeleton-svelte";
   import type { Snippet } from "svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
@@ -45,6 +45,8 @@
     onCollapseAll,
     reviewOpen,
     onToggleReview,
+    filesOpen = false,
+    onToggleFiles,
     pendingCount,
     shortcutsAnchor,
   }: {
@@ -78,6 +80,9 @@
     /** The Your review panel is open as an overlay. */
     reviewOpen: boolean;
     onToggleReview: () => void;
+    /** The file tree is open as an overlay, below the width it has a column at. */
+    filesOpen?: boolean;
+    onToggleFiles?: () => void;
     /** Entries in the pending review. */
     pendingCount: number;
     /** Where the shortcuts open, given their button. */
@@ -147,6 +152,16 @@
   <div class="flex flex-wrap items-center gap-2">
     <Segmented label="Pull request" value={tab} options={tabs} onChange={onTabChange} />
     {#if tab === "files"}
+      {#if onToggleFiles}
+        <button
+          type="button"
+          class="btn btn-sm text-[11px] @5xl/review:hidden {filesOpen ? "preset-tonal" : "hover:preset-tonal"}"
+          aria-expanded={filesOpen}
+          onclick={onToggleFiles}
+        >
+          <PanelLeft size={14} aria-hidden="true" />File tree
+        </button>
+      {/if}
       <Segmented label="Show comments" value={filter} options={filters} onChange={onFilterChange} />
       <Segmented
         label="Changes"

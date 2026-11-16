@@ -431,14 +431,14 @@ function chosenAction(
       case "checksFailing":
         return action("fixCi", ACTION_LABELS.fixCi);
     }
-    if (pr.reviews.length === 0 && !context.agentReview) return action("agentReview", "Agent review");
+    if (pr.reviews.length === 0 && !context.agentReview) return action("agentReview", ACTION_LABELS.startAgentReview);
     return action("open", "Open");
   }
   if ((triage.commitsSinceMyReview ?? 0) > 0) return action("changesSince", ACTION_LABELS.changesSince);
   if (triage.reviewRequested) {
     if (context.stackAbove) return action("reviewStack", "Review stack");
     if (context.agentReview) return action("review", "Review");
-    return action("startReview", "Start review");
+    return action("startReview", ACTION_LABELS.startAgentReview);
   }
   return action("open", "Open");
 }

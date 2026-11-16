@@ -1,5 +1,6 @@
 <script lang="ts">
   import RefreshIcon from "$lib/components/RefreshIcon.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import { behindLabel, canUpdate, hasNewCommits, newCommitsLabel, updateHint } from "$lib/review/checkoutSync";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import type { PrCheckout } from "$lib/types";
@@ -11,6 +12,7 @@
    * nothing reaches the PR until someone pushes.
    */
   import { plural } from "$lib/utils/format";
+  import { once } from "$lib/utils/once";
 
   let {
     checkout = null,
@@ -34,8 +36,20 @@
     onCheckOut?: () => void;
     onUpdate?: () => void;
     onWork?: () => void;
-    onPush?: () => void;
+    /** Push to PR. While a promise it returns is pending, the button shows
+     *  the push running and takes no second click. */
+    onPush?: () => unknown;
   } = $props();
+
+  let pushing = $state(false);
+  const push = once(async () => {
+    pushing = true;
+    try {
+      await onPush?.();
+    } finally {
+      pushing = false;
+    }
+  });
 
   const ahead = $derived(checkout?.ahead ?? 0);
   const stale = $derived(checkout !== null && hasNewCommits(checkout));
@@ -68,7 +82,19 @@
   <span class="status-badge preset-tonal text-surface-600-400" title={updateHint(checkout)}>Up to date</span>
 {/if}
 {#if ahead > 0 && onPush}
-  <button type="button" class="btn btn-sm preset-tonal text-xs" onclick={onPush}>Push to PR</button>
+  <button
+    type="button"
+    class="btn btn-sm preset-tonal text-xs"
+    disabled={pushing}
+    aria-busy={pushing}
+    onclick={() => void push().catch(() => {})}
+  >
+    {#if pushing}
+      <RefreshIcon spinning size={12} />Pushing…
+    {:else}
+      {ACTION_LABELS.pushToPr}
+    {/if}
+  </button>
 {/if}
 {#if known && !checkout && onCheckOut}
   <button
@@ -93,6 +119,6 @@
     disabled={!checkout}
     onclick={onWork}
   >
-    Work on this PR
+    {ACTION_LABELS.workOnPr}
   </button>
 {/if}

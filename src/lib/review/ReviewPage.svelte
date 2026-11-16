@@ -176,6 +176,8 @@
   let helpOpen = $state(false);
   /** Below the rail's width the Your review panel is an overlay, shown on demand. */
   let reviewOpen = $state(false);
+  /** Below its width the file tree is an overlay too. */
+  let filesOpen = $state(false);
   /** At the rail's width, the Your review panel folded to a thin strip. The
    *  page remounts per PR, so the choice is stored to carry between them. */
   let reviewCollapsed = $state(loadReviewCollapsed());
@@ -675,6 +677,8 @@
       onCollapseAll={() => reading.foldAll(true)}
       {reviewOpen}
       onToggleReview={() => (reviewOpen = !reviewOpen)}
+      {filesOpen}
+      onToggleFiles={() => (filesOpen = !filesOpen)}
       pendingCount={pending.entries.length}
       {shortcutsAnchor}
     >
@@ -758,6 +762,7 @@
             {viewed}
             onJump={(path) => reading.jumpTo(path)}
             bind:collapsedDirs
+            bind:overlay={filesOpen}
           />
 
           <section aria-label="Diffs" data-find-root class="flex min-w-0 flex-1 flex-col gap-2.5 px-5 py-4">

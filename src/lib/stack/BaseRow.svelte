@@ -12,6 +12,7 @@
     preview,
     dropHint,
     onDragOver,
+    onDragLeave,
     onDrop,
   }: {
     baseRef: string;
@@ -21,12 +22,18 @@
     /** What dropping here does, while a drag is over the base. */
     dropHint: string | null;
     onDragOver: (event: DragEvent, target: "base") => void;
+    onDragLeave: (event: DragEvent, target: "base") => void;
     onDrop: (event: DragEvent, target: "base") => void;
   } = $props();
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="flex gap-3" ondragover={(event) => onDragOver(event, "base")} ondrop={(event) => onDrop(event, "base")}>
+<div
+  class="flex gap-3"
+  ondragover={(event) => onDragOver(event, "base")}
+  ondragleave={(event) => onDragLeave(event, "base")}
+  ondrop={(event) => onDrop(event, "base")}
+>
   <div class="relative w-10 shrink-0" aria-hidden="true">
     <div class="absolute top-0 left-[27px] h-3.5 w-0.5 bg-surface-300-700"></div>
     <div class="absolute top-3 left-[21px] size-3.5 rounded-full bg-surface-500"></div>

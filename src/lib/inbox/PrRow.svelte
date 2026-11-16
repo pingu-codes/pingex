@@ -35,6 +35,7 @@
     stateTone,
   } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import WorktreeBadge from "$lib/review/WorktreeBadge.svelte";
   import type { PrCheckout } from "$lib/types";
@@ -63,7 +64,7 @@
     row: InboxRow;
     people?: People;
     primary: PrimaryAction;
-    /** The primary action's handler is not wired yet. */
+    /** The PR's latest agent review, in flight or finished. */
     agentReview?: AgentReviewState | null;
     /** Draft Findings of a finished agent review. */
     agentFindings?: number;
@@ -204,6 +205,7 @@
             class="min-w-0 truncate {unseen ? "font-semibold" : "font-medium"} {pr.isDraft
               ? "text-surface-600-400"
               : ""}"
+            title={pr.title}
             >{pr.title}</span
           >
           <!-- A stack's header names its author. -->
@@ -313,18 +315,20 @@
         </span>
         <span class="flex items-center gap-0.5 group-focus-visible/pr:hidden">
           <TooltipButton
+            type="button"
             class="row-action size-[22px] group-hover/pr:opacity-100 group-focus/pr:opacity-100"
-            aria-label="New thread"
-            label={checkedOut ? "New thread on this PR (T)" : CHECK_OUT_FIRST}
+            aria-label={ACTION_LABELS.workOnPr}
+            label={checkedOut ? `${ACTION_LABELS.workOnPr} (T)` : CHECK_OUT_FIRST}
             disabled={!checkedOut}
             onclick={() => onAction("newThread")}
           >
             <SquarePen size={12} />
           </TooltipButton>
           <TooltipButton
+            type="button"
             class="row-action size-[22px] group-hover/pr:opacity-100 group-focus/pr:opacity-100"
-            aria-label="Start agent review"
-            label={checkedOut ? "Start agent review (R)" : CHECK_OUT_FIRST}
+            aria-label={ACTION_LABELS.startAgentReview}
+            label={checkedOut ? `${ACTION_LABELS.startAgentReview} (R)` : CHECK_OUT_FIRST}
             disabled={!checkedOut}
             onclick={() => onAction("agentReview")}
           >
@@ -346,7 +350,7 @@
               ? "hover:preset-tonal"
               : "preset-tonal"}"
             disabled={primary.disabled}
-            aria-busy={primary.disabled && primary.id === "checkOut"}
+            aria-busy={primary.disabled && (primary.id === "checkOut" || primary.id === "merge")}
             onclick={() => onAction(`primary:${primary.id}`)}
           >
             <span class="truncate">{primary.label}</span>

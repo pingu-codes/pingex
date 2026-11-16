@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileCounts } from "$lib/review/reviewPage";
+import { saveFileRailCollapsed } from "$lib/review/reviewPrefs";
 import type { PrFile } from "$lib/types";
 import FileRail from "./FileRail.svelte";
 
@@ -125,5 +126,24 @@ describe("FileRail", () => {
     const nav = screen.getByRole("navigation", { name: "Changed files" });
     expect(nav.parentElement).toHaveStyle({ width: "333px" });
     expect(screen.getByRole("separator", { name: "Resize files" })).toBeInTheDocument();
+  });
+
+  it("opens over the diffs from a folded rail as an overlay, which picking a file closes", async () => {
+    saveFileRailCollapsed(true);
+    const onJump = vi.fn();
+    render(FileRail, {
+      files,
+      currentPath: null,
+      countsByPath: new Map<string, FileCounts>(),
+      viewed: new Set<string>(),
+      onJump,
+      overlay: true,
+    });
+
+    expect(screen.getByRole("navigation", { name: "Changed files" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("a.ts"));
+    expect(onJump).toHaveBeenCalledWith("src/lib/a.ts");
+    expect(screen.queryByRole("navigation", { name: "Changed files" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand files" })).toBeInTheDocument();
   });
 });

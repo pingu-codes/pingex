@@ -148,10 +148,12 @@
     {onkeydown}
   >
     <GitBranch size={mine ? 14 : 12} class="text-surface-500" aria-hidden="true" />
-    <span class="font-semibold">{group.name}</span>
+    <span class="min-w-0 truncate font-semibold" title={group.name}>{group.name}</span>
     {#if mine}
-      <span class="text-surface-500">{plural(count, "PR")} onto</span>
-      <span class="status-badge preset-tonal font-mono">{group.stack.baseRef}</span>
+      <span class="shrink-0 text-surface-500">{plural(count, "PR")} onto</span>
+      <span class="status-badge preset-tonal min-w-0 max-w-48 font-mono" title={group.stack.baseRef}
+        ><span class="truncate">{group.stack.baseRef}</span></span
+      >
       {#if behindText}
         <ActionMenu
           entries={[

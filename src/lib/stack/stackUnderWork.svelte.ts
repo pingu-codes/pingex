@@ -101,6 +101,7 @@ export class StackUnderWork {
 
   readonly #confirm: (question: StackQuestion) => Promise<boolean>;
   #busy = $state<StackWork | null>(null);
+  #reviewing = $state(false);
   #progress = $state<RestackProgress | null>(null);
   /** The last overview, kept up while one for new input is read. */
   #lastOverview: StackOverview | null = null;
@@ -455,10 +456,17 @@ export class StackUnderWork {
     return done;
   }
 
-  /** One agent review over the open PRs, bottom first, filed under the top one. */
+  /** Review whole stack is queuing its review. */
+  get reviewing(): boolean {
+    return this.#reviewing;
+  }
+
+  /** One agent review over the open PRs, bottom first, filed under the top
+   *  one. A second call while one is queuing starts nothing. */
   async reviewWhole(): Promise<void> {
     const prs = this.#openPrs.flatMap((pr) => this.#prByNumber.get(pr.number) ?? []);
-    if (prs.length === 0 || !this.#refuseUnlessCheckedOut()) return;
+    if (this.#reviewing || prs.length === 0 || !this.#refuseUnlessCheckedOut()) return;
+    this.#reviewing = true;
     try {
       await startStackReview(this.repoDir, prs);
       toaster.success({
@@ -467,6 +475,8 @@ export class StackUnderWork {
       });
     } catch (cause) {
       toastFailure(cause);
+    } finally {
+      this.#reviewing = false;
     }
   }
 

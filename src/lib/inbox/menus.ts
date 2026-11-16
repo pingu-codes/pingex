@@ -3,6 +3,7 @@
 // works in the PR's worktree is disabled until the PR is checked out.
 
 import type { MenuEntry } from "$lib/components/actionMenu";
+import { ACTION_LABELS } from "$lib/review/actions";
 import { behindLabel, canUpdate, hasNewCommits, updateHint } from "$lib/review/checkoutSync";
 import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
 import type { InboxPr, PrCheckout } from "$lib/types";
@@ -10,12 +11,18 @@ import { basename } from "$lib/utils/path";
 
 /** A PR row's menu. `checkout` is where the PR is checked out, `null` when it
  *  isn't, and `undefined` until read; what needs the worktree waits for it.
- *  `checkingOut` locks Check out while one runs, `updating` Update. */
+ *  `checkingOut` locks Check out while one runs, `updating` Update, and
+ *  `closing` Close while the PR closes. */
 export function prMenu(
   pr: InboxPr,
-  context: { checkout: PrCheckout | null | undefined; checkingOut?: boolean; updating?: boolean },
+  context: {
+    checkout: PrCheckout | null | undefined;
+    checkingOut?: boolean;
+    updating?: boolean;
+    closing?: boolean;
+  },
 ): MenuEntry[] {
-  const { checkout, checkingOut = false, updating = false } = context;
+  const { checkout, checkingOut = false, updating = false, closing = false } = context;
   const needsCheckout = checkout ? undefined : CHECK_OUT_FIRST;
   return [
     { id: "open", label: "Open", shortcut: "Enter" },
@@ -25,17 +32,25 @@ export function prMenu(
         ? { id: "checkOut", label: `Checking out #${pr.number}…`, disabled: true }
         : { id: "checkOut", label: `Check out #${pr.number}`, disabled: checkout === undefined },
     ...(checkout && hasNewCommits(checkout) ? [updateEntry(checkout, updating)] : []),
-    { id: "newThread", label: "Work on this PR", shortcut: "T", disabled: !checkout, title: needsCheckout },
-    { id: "agentReview", label: "Start agent review", shortcut: "R", disabled: !checkout, title: needsCheckout },
+    { id: "newThread", label: ACTION_LABELS.workOnPr, shortcut: "T", disabled: !checkout, title: needsCheckout },
+    {
+      id: "agentReview",
+      label: ACTION_LABELS.startAgentReview,
+      shortcut: "R",
+      disabled: !checkout,
+      title: needsCheckout,
+    },
     { kind: "separator" },
     { id: "copyBranch", label: "Copy branch name", shortcut: "CmdOrCtrl+Shift+C" },
     { id: "copyLink", label: "Copy link" },
     { id: "openGitHub", label: "Open on GitHub", shortcut: "CmdOrCtrl+O" },
     { kind: "separator" },
-    { id: "seen", label: "Mark as seen", shortcut: "E" },
+    { id: "seen", label: ACTION_LABELS.markSeen, shortcut: "E" },
     { id: "mute", label: "Mute until new commits" },
     { kind: "separator" },
-    { id: "close", label: "Close pull request…", danger: true },
+    closing
+      ? { id: "close", label: "Closing…", disabled: true }
+      : { id: "close", label: `${ACTION_LABELS.closePr}…`, danger: true },
   ];
 }
 
@@ -56,7 +71,7 @@ export function ciMenu(checkedOut: boolean): MenuEntry[] {
   return [
     {
       id: "fixCi",
-      label: "Fix in a new thread",
+      label: ACTION_LABELS.fixCi,
       disabled: !checkedOut,
       title: checkedOut ? undefined : CHECK_OUT_FIRST,
     },

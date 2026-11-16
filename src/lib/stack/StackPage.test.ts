@@ -227,3 +227,46 @@ describe("a PR that no longer sits on the head of the one below", () => {
     expect(await screen.findByText(/Restack rebases all 3 git branches/)).toBeInTheDocument();
   });
 });
+
+describe("the page's own guards", () => {
+  it("queues one review of the whole stack however often it is clicked, and shows it queuing", async () => {
+    let finish = () => {};
+    const original = previewCommands.reviewEnqueueAgentReview;
+    const enqueue = spy("reviewEnqueueAgentReview").mockImplementation(
+      (...args) => new Promise((resolve) => (finish = () => resolve(original(...args)))) as never,
+    );
+    setup();
+    await loaded();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Review whole stack/ })).toBeEnabled());
+
+    const button = screen.getByRole("button", { name: /Review whole stack/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Queuing review/ })).toBeDisabled());
+    await waitFor(() => expect(enqueue).toHaveBeenCalled());
+    expect(enqueue).toHaveBeenCalledOnce();
+    finish();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Review whole stack/ })).toBeEnabled());
+  });
+
+  it("says when the stack's git branches can't be read, and reads them again", async () => {
+    const overview = spy("reviewStackOverview").mockRejectedValueOnce(new Error("git: not a repository"));
+    const user = setup();
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't read the stack's git branches")).toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await loaded();
+    expect(overview.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("names Add branch on top the same on its button and its dialog", async () => {
+    const user = setup();
+    await loaded();
+
+    await user.click(screen.getByRole("button", { name: "Add branch on top" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Add branch on top")).toBeInTheDocument();
+  });
+});

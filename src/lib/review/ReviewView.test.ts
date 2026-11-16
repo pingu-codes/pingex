@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import DialogHost from "$lib/components/DialogHost.svelte";
 import ReviewView from "$lib/review/ReviewView.svelte";
 import { commands } from "$lib/services/homeRouting";
+import { previewCommands } from "$lib/services/preview/commands";
 import { seedPreviewDesk } from "$lib/services/preview/desk";
 import { addedFile, deskRepository, inboxPr, prCheckout, prDetail } from "$lib/services/preview/factories";
 
@@ -24,14 +26,14 @@ describe("ReviewView", () => {
   const pr = inboxPr({ number: 128, title: "Add pull-request review view" });
   const loader = ["import { readFileSync } from 'fs';", "", "export function load(path: string) {", "  if (!path) {"];
   const files = [addedFile("src/lib/loader.ts", [...loader, "    throw new Error('path is required');", "  }"])];
-  const seed = (checkedOut: boolean) =>
+  const seed = (checkedOut: boolean, ahead = 0) =>
     seedPreviewDesk({
       repositories: [
         deskRepository("me/repo", {
           repository: { path: "/repo" },
           prs: [pr],
           details: [prDetail(pr, { files })],
-          checkouts: checkedOut ? [prCheckout(128, { path: "/wt/pr-128" })] : [],
+          checkouts: checkedOut ? [prCheckout(128, { path: "/wt/pr-128", ahead })] : [],
         }),
       ],
     });
@@ -117,5 +119,31 @@ describe("ReviewView", () => {
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
     expect(screen.queryByRole("button", { name: "Pull requests" })).toBeNull();
+  });
+
+  it("pushes to the PR once however often Push to PR is clicked, and shows it pushing", async () => {
+    seed(true, 2);
+    render(DialogHost);
+    const user = userEvent.setup();
+    let finish = () => {};
+    const push = vi
+      .spyOn(previewCommands, "reviewPushToPr")
+      .mockImplementation(() => new Promise((resolve) => (finish = () => resolve(null as never))) as never);
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
+
+    const button = await screen.findByRole("button", { name: "Push to PR" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    // Not the viewer's PR: pushing to the author's branch is asked first, once.
+    const dialogs = await screen.findAllByRole("dialog");
+    expect(dialogs).toHaveLength(1);
+    await user.click(within(dialogs[0]).getByRole("button", { name: "Push to their branch" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pushing…" })).toBeDisabled());
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(push).toHaveBeenCalledOnce();
+    finish();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Push to PR" })).toBeEnabled());
+    push.mockRestore();
   });
 });

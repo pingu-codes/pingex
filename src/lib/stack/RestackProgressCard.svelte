@@ -36,7 +36,7 @@
       >{progress.done ? "Restacked" : "Restacking"}
       onto {progress.ontoRef}</span
     >
-    <span class="text-surface-500">{basename(progress.worktree)}</span>
+    <span class="min-w-0 truncate text-surface-500" title={progress.worktree}>{basename(progress.worktree)}</span>
   </div>
   {#each progress.branches as entry (entry.number)}
     <div class="flex items-center gap-2" class:text-surface-500={entry.status === "waiting"}>
@@ -47,9 +47,11 @@
       {:else}
         <span class="size-3 rounded-full bg-success-500" aria-hidden="true"></span>
       {/if}
-      <span class="grow font-mono text-[11px]">{entry.headRef}</span>
+      <span class="min-w-0 grow truncate font-mono text-[11px]" title={entry.headRef}>{entry.headRef}</span>
       {#if entry.status === "conflict"}
-        <span class="status-badge preset-tonal-warning">Conflict in {entry.conflicts.map(basename).join(", ")}</span>
+        <span class="status-badge preset-tonal-warning shrink-0"
+          >Conflict in {entry.conflicts.map(basename).join(", ")}</span
+        >
       {:else if entry.status === "waiting"}
         <span>Waiting</span>
       {:else if entry.status === "unchanged"}

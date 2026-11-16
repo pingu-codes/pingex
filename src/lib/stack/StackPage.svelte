@@ -19,10 +19,12 @@
   import { providePageThread } from "$lib/app/pageThread";
   import { place } from "$lib/app/places";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import LoadError from "$lib/components/LoadError.svelte";
   import RefreshIcon from "$lib/components/RefreshIcon.svelte";
   import Segmented from "$lib/components/Segmented.svelte";
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import { inboxes } from "$lib/inbox/inboxStore.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import { ensurePrLinks, prLinks } from "$lib/review/prLinks.svelte";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import ReviewView from "$lib/review/ReviewView.svelte";
@@ -250,12 +252,12 @@
   async function addBranch(below: number | null) {
     if (!input) return;
     const name = await openDialog(BranchNameDialog, {
-      title: below === null ? "Add a git branch on top" : `Insert a git branch below #${below}`,
+      title: below === null ? ACTION_LABELS.addBranchOnTop : `Insert a git branch below #${below}`,
       subtitle:
         below === null
           ? `It starts at ${openPrs.at(-1)?.headRef ?? input.baseRef}. Commit there, then open its PR.`
           : `#${below} is retargeted onto it.`,
-      confirmLabel: below === null ? "Add git branch" : "Insert git branch",
+      confirmLabel: below === null ? "Add branch" : "Insert git branch",
     });
     if (name) await stack.edit({ kind: "add", name, below });
   }
@@ -317,6 +319,13 @@
     dropTarget = target;
   }
 
+  /** Leaving the target for outside it, not for one of its children. */
+  function onDragLeave(event: DragEvent, target: number | "base") {
+    const into = event.relatedTarget;
+    if (into instanceof Node && (event.currentTarget as Node | null)?.contains(into)) return;
+    if (dropTarget === target) dropTarget = null;
+  }
+
   function onDrop(event: DragEvent, target: number | "base") {
     event.preventDefault();
     const dragged = dragging;
@@ -346,7 +355,9 @@
     <span class="text-surface-500">/</span>
     <span class="text-surface-500">{repoName}</span>
     <span class="text-surface-500">/</span>
-    <h1 class="text-sm font-semibold">{input?.name ?? `Stack ${stackNumber}`}</h1>
+    <h1 class="min-w-0 truncate text-sm font-semibold" title={input?.name ?? `Stack ${stackNumber}`}>
+      {input?.name ?? `Stack ${stackNumber}`}
+    </h1>
     {#if input}
       <span class="status-badge preset-tonal"
         >{plural(openPrs.length, "PR")}{overview ? ` · ${plural(totalCommits, "commit")}` : ""}</span
@@ -357,11 +368,16 @@
       <button
         type="button"
         class="btn btn-sm text-xs {stack.theirs ? "preset-filled-primary-500" : "hover:preset-tonal"}"
-        disabled={openPrs.length === 0 || stack.busy !== null || !!stack.checkoutHint}
+        disabled={openPrs.length === 0 || stack.busy !== null || stack.reviewing || !!stack.checkoutHint}
+        aria-busy={stack.reviewing}
         title={stack.checkoutHint ?? undefined}
         onclick={() => void stack.reviewWhole()}
       >
-        <Sparkles size={14} aria-hidden="true" />Review whole stack
+        {#if stack.reviewing}
+          <RefreshIcon spinning size={14} />Queuing review…
+        {:else}
+          <Sparkles size={14} aria-hidden="true" />{ACTION_LABELS.reviewWholeStack}
+        {/if}
       </button>
       <button
         type="button"
@@ -388,7 +404,7 @@
   {#if !input}
     <div class="p-6">
       {#if repoState?.error}
-        <div class="error-note">{repoState.error}</div>
+        <LoadError title="Couldn't read the stack" message={repoState.error} onRetry={() => stack.load()} />
       {:else if repoState?.syncing || !repoState}
         <div class="placeholder h-10 animate-pulse rounded-md" aria-label="Loading the stack"></div>
       {:else}
@@ -495,7 +511,11 @@
           {/if}
 
           {#if stack.overviewError}
-            <div class="error-note">{stack.overviewError}</div>
+            <LoadError
+              title="Couldn't read the stack's git branches"
+              message={stack.overviewError}
+              onRetry={() => stack.load()}
+            />
           {/if}
 
           <div class="flex flex-col" role="list" aria-label="Git branches, top first">
@@ -527,6 +547,7 @@
                   onBranchAction={(id, target) => void runBranch(id, target)}
                   {onDragStart}
                   {onDragOver}
+                  {onDragLeave}
                   {onDrop}
                   {onDragEnd}
                 />
@@ -538,6 +559,7 @@
               preview={stack.preview}
               dropHint={dropTarget === "base" ? dropHint : null}
               {onDragOver}
+              {onDragLeave}
               {onDrop}
             />
           </div>
@@ -549,7 +571,7 @@
               disabled={blocked}
               onclick={() => void addBranch(null)}
             >
-              Add branch on top
+              {ACTION_LABELS.addBranchOnTop}
             </button>
             {#if selected !== null && order.includes(selected)}
               <button

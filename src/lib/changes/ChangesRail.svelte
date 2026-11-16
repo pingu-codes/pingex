@@ -5,27 +5,22 @@
   its files.
 -->
 <script lang="ts">
-  import {
-    CircleAlert,
-    FilePen,
-    GitBranch,
-    GitBranchPlus,
-    GitPullRequest,
-    Layers,
-    Trash2,
-    TriangleAlert,
-  } from "@lucide/svelte";
+  import { FilePen, GitBranch, GitBranchPlus, GitPullRequest, Layers, Trash2, TriangleAlert } from "@lucide/svelte";
   import { segmentKey } from "$lib/changes/changesPage";
+  import LoadError from "$lib/components/LoadError.svelte";
   import type { ChangeSegment, RepoChanges } from "$lib/types";
 
   let {
     repos,
     selectedKey,
     onSelect,
+    onRetry,
   }: {
     repos: RepoChanges[];
     selectedKey: string | null;
     onSelect: (key: string) => void;
+    /** Read the repositories again, after one couldn't be read. */
+    onRetry?: () => unknown;
   } = $props();
 
   function iconFor(segment: ChangeSegment) {
@@ -62,9 +57,7 @@
         {/if}
       </header>
       {#if repo.error}
-        <p class="flex gap-1.5 px-1.5 text-[11px] text-error-600-400">
-          <CircleAlert size={12} class="mt-0.5 shrink-0" aria-hidden="true" />{repo.error}
-        </p>
+        <LoadError class="mx-1.5" title="Couldn't read {repo.label}" message={repo.error} {onRetry} />
       {:else if repo.segments.length === 0}
         <p class="px-1.5 text-[11px] text-surface-500">{repo.note ?? "No changes."}</p>
       {/if}

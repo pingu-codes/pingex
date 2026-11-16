@@ -7,9 +7,10 @@
   left on lines go back to the agent as one message.
 -->
 <script lang="ts">
-  import { ChevronLeft, MessageSquareText, RefreshCw, Send, X } from "@lucide/svelte";
+  import { ChevronLeft, MessageSquareText, PanelLeft, RefreshCw, Send, X } from "@lucide/svelte";
   import { onDestroy, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { openDialog } from "$lib/app/dialogs.svelte";
   import { place } from "$lib/app/places";
   import ChangesRail from "$lib/changes/ChangesRail.svelte";
   import {
@@ -23,7 +24,9 @@
   } from "$lib/changes/changesPage";
   import { type ChangeNote, noteEntry, notesMessage } from "$lib/changes/notes";
   import type { MenuEntry } from "$lib/components/actionMenu";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import DiffBlock from "$lib/components/DiffBlock.svelte";
+  import LoadError from "$lib/components/LoadError.svelte";
   import Segmented from "$lib/components/Segmented.svelte";
   import { DiffReading } from "$lib/review/diffReading.svelte";
   import FileDiff from "$lib/review/FileDiff.svelte";
@@ -81,6 +84,8 @@
   const viewed = new SvelteSet<string>(left.viewed);
   const collapsed = new SvelteSet<string>(left.collapsed);
   let notes = $state<ChangeNote[]>(left.notes);
+  /** Below its width the file tree is an overlay, shown on demand. */
+  let filesOpen = $state(false);
   $effect(() => {
     left.scope = scope;
     left.collapsedDirs = collapsedDirs;
@@ -121,6 +126,8 @@
   );
   const diffQuery = $derived(working ? workingQuery : committedQuery);
   const diff = $derived(diffQuery.value ?? null);
+  /** The segment's files are listed but their patches are still being read. */
+  const diffLoading = $derived(diffQuery.loading && !diff);
   const files = $derived<PrFile[]>(segment ? segmentFiles(segment, diff?.files) : []);
   const listed = $derived(new Map((segment?.files ?? []).map((file) => [file.path, file])));
   const summary = $derived(totals(overview));
@@ -311,6 +318,15 @@
     notes = notes.filter((note) => note.id !== id);
   }
 
+  async function discardNotes() {
+    const confirmed = await openDialog(ConfirmDialog, {
+      title: `Discard ${plural(notes.length, "note")}?`,
+      body: "They haven't been sent to the agent, and can't be brought back.",
+      confirmLabel: "Discard",
+    });
+    if (confirmed) notes = [];
+  }
+
   /** The notes FileDiff draws, for the segment on screen. */
   const notesByPath = $derived.by(() => {
     const byPath = new Map<string, ReturnType<typeof noteEntry>[]>();
@@ -384,7 +400,7 @@
           <button
             type="button"
             class="min-w-0 truncate text-surface-500 hover:underline"
-            title="Open the thread"
+            title="Open the thread: {title}"
             onclick={onOpenThread}
           >
             {title}
@@ -408,7 +424,7 @@
             <RefreshCw size={14} class={overviewQuery.refreshing ? "animate-spin" : ""} aria-hidden="true" />
           </button>
           {#if notes.length > 0}
-            <button type="button" class="btn btn-sm hover:preset-tonal text-surface-500" onclick={() => (notes = [])}>
+            <button type="button" class="btn btn-sm hover:preset-tonal text-surface-500" onclick={discardNotes}>
               <X size={13} aria-hidden="true" />Discard
             </button>
           {/if}
@@ -426,6 +442,16 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Segmented label="Show changes" value={scope} options={scopes} onChange={(value) => (scope = value)} />
+        {#if segment && files.length > 0}
+          <button
+            type="button"
+            class="btn btn-sm text-[11px] @5xl/review:hidden {filesOpen ? "preset-tonal" : "hover:preset-tonal"}"
+            aria-expanded={filesOpen}
+            onclick={() => (filesOpen = !filesOpen)}
+          >
+            <PanelLeft size={14} aria-hidden="true" />File tree
+          </button>
+        {/if}
         <span class="text-surface-500">
           {#if overview}
             {plural(summary.files, "file")}
@@ -446,10 +472,12 @@
 
     {#if overviewQuery.error && !overview}
       <div class="grid flex-1 place-items-center p-8">
-        <div class="error-note max-w-md">
-          <div class="font-semibold">Could not read this thread's changes</div>
-          <p class="mt-1">{overviewQuery.error}</p>
-        </div>
+        <LoadError
+          class="max-w-md"
+          title="Couldn't read this thread's changes"
+          message={overviewQuery.error}
+          onRetry={() => overviewQuery.reload()}
+        />
       </div>
     {:else if !overview}
       <div class="space-y-3 p-5">
@@ -469,7 +497,12 @@
       </section>
     {:else}
       <div class="relative flex flex-1">
-        <ChangesRail repos={overview.repos} {selectedKey} onSelect={(key) => (wanted = key)} />
+        <ChangesRail
+          repos={overview.repos}
+          {selectedKey}
+          onSelect={(key) => (wanted = key)}
+          onRetry={() => overviewQuery.reload()}
+        />
         {#if segment && files.length > 0}
           <FileRail
             {files}
@@ -478,6 +511,7 @@
             viewed={viewedPaths}
             onJump={(path) => reading.jumpTo(path)}
             bind:collapsedDirs
+            bind:overlay={filesOpen}
           />
         {/if}
         <section aria-label="Diffs" class="flex min-w-0 flex-1 flex-col gap-2.5 px-5 py-4">
@@ -504,38 +538,46 @@
               <p class="text-surface-500">{segment.note}</p>
             {/if}
             {#if diffQuery.error}
-              <div class="error-note">{diffQuery.error}</div>
+              <LoadError title="Couldn't read the diff" message={diffQuery.error} onRetry={() => diffQuery.reload()} />
             {/if}
             {#if segment.truncated || diff?.truncated}
               <p class="text-surface-500">
                 Showing the first {segment.files.length} of {segment.totalFiles} files; the rest are too many to read.
               </p>
             {/if}
-            {#each files as file (file.path)}
-              {@const fileViewed = viewedPaths.has(file.path)}
-              <FileDiff
-                {file}
-                open={reading.isOpen(file.path)}
-                viewed={fileViewed}
-                counts={NO_COUNTS}
-                threads={[]}
-                pending={notesByPath.get(file.path) ?? []}
-                selection={reading.selection}
-                composer={reading.composer}
-                menuEntries={fileViewed ? fileMenus.viewed : fileMenus.unviewed}
-                onMenu={(id) => onFileMenu(file, id)}
-                onToggle={(event) => reading.toggle(file.path, event.altKey)}
-                onViewed={(value) => reading.setViewed([file], value)}
-                onSelectLine={(side, line, extend) => reading.selectLine(file.path, side, line, extend)}
-                onCompose={(mode) => reading.compose(mode)}
-                addLabel="Add note"
-                onAddEntry={(body, replacement) => reading.add(body, replacement)}
-                onCancelComposer={() => reading.compose(null)}
-                onRemoveEntry={removeNote}
-              />
+            {#if diffLoading}
+              <div class="flex flex-col gap-2.5" aria-label="Loading the diff">
+                {#each files.slice(0, 4) as file, index (file.path)}
+                  <div class="placeholder h-24 animate-pulse rounded-xl" style:opacity={1 - index * 0.2}></div>
+                {/each}
+              </div>
             {:else}
-              <p class="empty-state">{segment.note ?? "No changed files."}</p>
-            {/each}
+              {#each files as file (file.path)}
+                {@const fileViewed = viewedPaths.has(file.path)}
+                <FileDiff
+                  {file}
+                  open={reading.isOpen(file.path)}
+                  viewed={fileViewed}
+                  counts={NO_COUNTS}
+                  threads={[]}
+                  pending={notesByPath.get(file.path) ?? []}
+                  selection={reading.selection}
+                  composer={reading.composer}
+                  menuEntries={fileViewed ? fileMenus.viewed : fileMenus.unviewed}
+                  onMenu={(id) => onFileMenu(file, id)}
+                  onToggle={(event) => reading.toggle(file.path, event.altKey)}
+                  onViewed={(value) => reading.setViewed([file], value)}
+                  onSelectLine={(side, line, extend) => reading.selectLine(file.path, side, line, extend)}
+                  onCompose={(mode) => reading.compose(mode)}
+                  addLabel="Add note"
+                  onAddEntry={(body, replacement) => reading.add(body, replacement)}
+                  onCancelComposer={() => reading.compose(null)}
+                  onRemoveEntry={removeNote}
+                />
+              {:else}
+                <p class="empty-state">{segment.note ?? "No changed files."}</p>
+              {/each}
+            {/if}
           {:else}
             <p class="empty-state">
               {overview.repos.find((candidate) => candidate.note)?.note ??

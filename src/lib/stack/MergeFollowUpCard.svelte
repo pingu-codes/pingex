@@ -49,7 +49,11 @@
 {:else if followUp.kind === "cleanup"}
   <div class="card flex flex-col gap-2 preset-tonal-success px-3 py-2.5" role="status">
     <div class="font-medium">Every PR in this stack merged</div>
-    <div>Remove {worktreeName} and archive its threads?</div>
+    <div>
+      {worktreeName
+        ? `Remove ${worktreeName} and archive its threads?`
+        : "Remove the stack's worktree and archive its threads?"}
+    </div>
     <div class="flex gap-1.5">
       <button
         type="button"

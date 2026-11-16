@@ -2,7 +2,8 @@
   The review page's file rail: the changed files as a directory tree, each file
   with its counts and viewed mark, the current one highlighted and kept in
   view. Directories fold; the rail resizes from its right edge and folds to a
-  strip, both remembered across PRs.
+  strip, both remembered across PRs. Below the page's `@5xl/review` width it
+  is hidden, and `overlay` shows it over the diffs until a file is picked.
 -->
 <script lang="ts">
   import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, PanelLeftClose, PanelLeftOpen } from "@lucide/svelte";
@@ -29,6 +30,7 @@
     viewed,
     onJump,
     collapsedDirs = $bindable([]),
+    overlay = $bindable(false),
   }: {
     files: PrFile[];
     currentPath: string | null;
@@ -37,6 +39,8 @@
     onJump: (path: string) => void;
     /** The folded directories' ids. Everything else is open. */
     collapsedDirs?: string[];
+    /** Shown over the diffs below the rail's width; picking a file closes it. */
+    overlay?: boolean;
   } = $props();
 
   let width = $state(loadSize(WIDTH_KEY, 240, MIN_WIDTH, MAX_WIDTH));
@@ -60,7 +64,13 @@
 
   function setFolded(value: boolean) {
     folded = value;
+    overlay = false;
     saveFileRailCollapsed(value);
+  }
+
+  function jump(path: string) {
+    overlay = false;
+    onJump(path);
   }
 
   function onExpandedChange({ expandedValue }: { expandedValue: string[] }) {
@@ -71,7 +81,7 @@
   function jumpFrom(event: KeyboardEvent, path: string) {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    onJump(path);
+    jump(path);
   }
 
   // The current file is never hidden: reading into a folded directory, or
@@ -141,7 +151,7 @@
       <TreeView.Item
         class="menu-row gap-1.5 py-1 pr-2 pl-[calc(var(--depth)*12px+4px)] outline-none focus-visible:ring-1 focus-visible:ring-primary-500 focus-visible:ring-inset data-selected:bg-surface-200-800 data-selected:text-inherit"
         title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-        onclick={() => onJump(file.path)}
+        onclick={() => jump(file.path)}
         onkeydown={(event: KeyboardEvent) => jumpFrom(event, file.path)}
       >
         <icon.icon size={12} class="shrink-0 {icon.class}" />
@@ -160,7 +170,7 @@
   </TreeView.NodeProvider>
 {/snippet}
 
-{#if folded}
+{#if folded && !overlay}
   <div class="hidden w-10 shrink-0 border-r border-surface-200-800 bg-surface-100-900 @5xl/review:block">
     <div class="sticky top-0 flex flex-col items-center gap-2 py-3">
       <TooltipButton
@@ -177,7 +187,9 @@
   </div>
 {:else}
   <div
-    class="relative hidden shrink-0 border-r border-surface-200-800 bg-surface-100-900 @5xl/review:block"
+    class="shrink-0 border-r border-surface-200-800 bg-surface-100-900 {overlay
+      ? "absolute inset-y-0 left-0 z-10 block shadow-xl @5xl/review:relative @5xl/review:shadow-none"
+      : "relative hidden @5xl/review:block"}"
     style="width: {width}px"
   >
     <nav aria-label="Changed files" class="sticky top-0 flex max-h-[100cqh] flex-col py-2">

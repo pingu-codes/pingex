@@ -10,6 +10,7 @@
   import { commands } from "$lib/services/homeRouting";
   import { toaster, toastFailure } from "$lib/toaster";
   import type { PrDetail } from "$lib/types";
+  import { once } from "$lib/utils/once";
 
   let {
     repoDir,
@@ -51,8 +52,9 @@
   }
 
   /** Push to PR: the worktree's commits go to the PR's branch, without forcing.
-   *  Pushing to someone else's branch is asked every time. */
-  async function pushToPr(detail: PrDetail) {
+   *  Pushing to someone else's branch is asked every time. A second click
+   *  while it asks or pushes starts nothing. */
+  const pushToPr = once(async (detail: PrDetail) => {
     const number = detail.summary.number;
     const mine = inboxes[repoDir]?.inbox?.triage.find((entry) => entry.number === number)?.mine ?? false;
     if (
@@ -72,7 +74,7 @@
     } catch (cause) {
       toastFailure(cause);
     }
-  }
+  });
 </script>
 
 {#key initialPr}

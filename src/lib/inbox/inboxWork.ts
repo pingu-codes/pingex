@@ -1,5 +1,5 @@
 // The inbox actions that work on a PR's code: Check out (a row, a stack card,
-// the bulk bar), Work on this PR and Fix CI in thread (`InboxHandlers`). Each
+// the bulk bar), Work on this PR and Fix CI in a new thread (`InboxHandlers`). Each
 // goes through `prOnDisk.ts`; the ones that need the worktree are disabled in
 // the inbox until the PR is checked out.
 
@@ -11,7 +11,7 @@ import { commands } from "$lib/services/homeRouting";
 import { toaster, toastFailure } from "$lib/toaster";
 import type { InboxPr } from "$lib/types";
 
-/** The first message of a "Fix CI in thread" thread: the failing checks' logs. */
+/** The first message of a "Fix CI in a new thread" thread: the failing checks' logs. */
 export function fixCiPrompt(pr: InboxPr, logs: { name: string; log: string; truncated: boolean }[]): string {
   const sections = logs.map(
     (check) => `### ${check.name}${check.truncated ? " (log cut short)" : ""}\n\n\`\`\`\n${check.log.trim()}\n\`\`\``,

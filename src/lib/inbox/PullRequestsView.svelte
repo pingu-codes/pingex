@@ -12,10 +12,12 @@
   import { Search, X } from "@lucide/svelte";
   import { ToggleGroup } from "@skeletonlabs/skeleton-svelte";
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { projects } from "$lib/app/appData.svelte";
   import { openDialog } from "$lib/app/dialogs.svelte";
   import { place } from "$lib/app/places";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import LoadError from "$lib/components/LoadError.svelte";
   import RefreshIcon from "$lib/components/RefreshIcon.svelte";
   import Segmented from "$lib/components/Segmented.svelte";
   import AccountMenu from "$lib/inbox/AccountMenu.svelte";
@@ -50,6 +52,7 @@
   import RepoPicker from "$lib/inbox/RepoPicker.svelte";
   import SinceYouLooked from "$lib/inbox/SinceYouLooked.svelte";
   import StackCard from "$lib/inbox/StackCard.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import CompareCommitsDialog from "$lib/review/CompareCommitsDialog.svelte";
   import { isCheckingOut, isUpdating } from "$lib/review/checkingOut.svelte";
   import { hasNewCommits } from "$lib/review/checkoutSync";
@@ -290,18 +293,32 @@
     handlers.openPr(repoPath, pr, options);
   }
 
+  /** Merges and closes asked for or running, as `merge:<n>` and `close:<n>`:
+   *  a second click while one is asked or runs starts nothing. */
+  const asking = new Set<string>();
+  /** The confirmed ones, which their buttons show running. */
+  const writing = new SvelteSet<string>();
+
   async function confirmThen(
     pr: InboxPr,
+    key: "merge" | "close",
     dialog: { title: string; body: string; confirmLabel: string; tone?: "error" | "warning" },
     work: () => Promise<unknown>,
   ) {
-    const ok = await openDialog(ConfirmDialog, { ...dialog, detail: `#${pr.number} ${pr.title}` });
-    if (!ok) return;
+    const id = `${key}:${pr.number}`;
+    if (asking.has(id)) return;
+    asking.add(id);
     try {
+      const ok = await openDialog(ConfirmDialog, { ...dialog, detail: `#${pr.number} ${pr.title}` });
+      if (!ok) return;
+      writing.add(id);
       await work();
       await sync();
     } catch (cause) {
       toastFailure(cause);
+    } finally {
+      asking.delete(id);
+      writing.delete(id);
     }
   }
 
@@ -353,6 +370,7 @@
       case "primary:merge":
         return void confirmThen(
           pr,
+          "merge",
           {
             title: "Merge pull request",
             body: "Squash and merge this pull request into its base.",
@@ -364,6 +382,7 @@
       case "close":
         return void confirmThen(
           pr,
+          "close",
           {
             title: "Close pull request",
             body: "Close this pull request without merging. It can be reopened on GitHub.",
@@ -401,12 +420,16 @@
 
 {#snippet prRow(row: InboxRow, depth: number, group: StackGroup | null)}
   {@const checkout = checkoutOfPr(row.pr.number)}
-  {@const action = primaryAction(row, {
+  {@const picked = primaryAction(row, {
     stackAbove: group !== null && stackPosition(group, row.pr.number).position > 1 && !row.triage.mine,
     agentReview: agentState(row.pr.number),
     checkedOut: checkout === undefined ? undefined : checkout !== null,
     checkingOut: prCheckingOut(row.pr.number),
   })}
+  {@const action =
+    picked.id === "merge" && writing.has(`merge:${row.pr.number}`)
+      ? { ...picked, label: "Merging…", disabled: true }
+      : picked}
   <PrRow
     {row}
     {people}
@@ -415,7 +438,12 @@
     agentFindings={agentByNumber.get(row.pr.number)?.findings ?? 0}
     selected={selected.has(row.pr.number)}
     selecting={selectedPrs.length > 0}
-    menu={prMenu(row.pr, { checkout, checkingOut: prCheckingOut(row.pr.number), updating: updating(checkout) })}
+    menu={prMenu(row.pr, {
+      checkout,
+      checkingOut: prCheckingOut(row.pr.number),
+      updating: updating(checkout),
+      closing: writing.has(`close:${row.pr.number}`),
+    })}
     ciEntries={ciMenu(!!checkout)}
     stack={group
       ? { ...stackPosition(group, row.pr.number), first: depth === 0, last: depth === group.rows.length - 1 }
@@ -481,7 +509,7 @@
     </header>
 
     {#if repoState?.error && !inbox}
-      <div class="error-note">{repoState.error}</div>
+      <LoadError title="Couldn't sync pull requests" message={repoState.error} onRetry={sync} />
     {:else if inbox}
       <div class="flex flex-wrap items-center gap-2">
         <Segmented label="Show" value={filter} options={filterOptions} onChange={(value) => (filter = value)} />
@@ -532,7 +560,7 @@
       </div>
 
       {#if repoState?.error}
-        <div class="error-note">{repoState.error}</div>
+        <LoadError title="Couldn't sync pull requests" message={repoState.error} onRetry={sync} />
       {/if}
       {#if filteringPeople && !inbox.complete}
         <div class="text-xs text-surface-500">
@@ -660,7 +688,7 @@
           title={allSelectedCheckedOut ? undefined : CHECK_OUT_FIRST}
           onclick={() => handlers.startAgentReviews(repoPath, selectedPrs)}
         >
-          Start agent reviews
+          {ACTION_LABELS.startAgentReviews}
         </button>
         <button
           type="button"
@@ -685,7 +713,7 @@
             clearSelection();
           }}
         >
-          Mark seen
+          {ACTION_LABELS.markSeen}
         </button>
         <button
           type="button"

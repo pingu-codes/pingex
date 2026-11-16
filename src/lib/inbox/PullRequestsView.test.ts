@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import DialogHost from "$lib/components/DialogHost.svelte";
 import type { InboxHandlers } from "$lib/inbox/handlers";
 import { SCENARIO_DIR, seedInboxScenario } from "$lib/inbox/inboxScenario";
 import { inboxes } from "$lib/inbox/inboxStore.svelte";
 import PullRequestsView from "$lib/inbox/PullRequestsView.svelte";
 import { commands } from "$lib/services/homeRouting";
+import { previewCommands } from "$lib/services/preview/commands";
 
 vi.mock("$lib/services/homeRouting", async (importOriginal) => {
   const actual = await importOriginal<typeof import("$lib/services/homeRouting")>();
@@ -165,7 +167,7 @@ describe("Pull requests inbox", () => {
 
     expect(within(row(412)).getByRole("button", { name: "Merge" })).toBeInTheDocument();
     expect(within(row(415)).getByRole("button", { name: "Respond" })).toBeInTheDocument();
-    expect(within(row(418)).getByRole("button", { name: "Fix CI in thread" })).toBeEnabled();
+    expect(within(row(418)).getByRole("button", { name: "Fix CI in a new thread" })).toBeEnabled();
     expect(await within(row(409)).findByRole("button", { name: "Review" })).toBeInTheDocument();
     expect(await within(row(409)).findByText(/Agent review ready · 3\s+findings/)).toBeInTheDocument();
     expect(within(row(401)).getByText("Agent review running")).toBeInTheDocument();
@@ -179,7 +181,7 @@ describe("Pull requests inbox", () => {
     const checkOut = await within(row(126)).findByRole("button", { name: "Check out" });
     await user.click(checkOut);
     expect(handlers.checkOut).toHaveBeenCalledWith(MAIN, [expect.objectContaining({ number: 126 })]);
-    expect(within(row(126)).getByRole("button", { name: "New thread" })).toBeDisabled();
+    expect(within(row(126)).getByRole("button", { name: "Work on this PR" })).toBeDisabled();
 
     row(126).focus();
     await user.keyboard("t");
@@ -212,7 +214,7 @@ describe("Pull requests inbox", () => {
     await user.keyboard("x");
     expect(screen.getByText("4 selected")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Mark seen" }));
+    await user.click(screen.getByRole("button", { name: "Mark as seen" }));
     expect(commands.reviewMarkActivitySeen).toHaveBeenCalledWith(MAIN, [412, 415, 418, 128]);
     expect(screen.queryByText(/selected$/)).toBeNull();
   });
@@ -474,5 +476,42 @@ describe("coming back to the inbox", () => {
     if (inbox) inbox.prs = inbox.prs.filter((pr) => pr.number !== 412);
     setup();
     expect(screen.queryByText("1 selected")).toBeNull();
+  });
+});
+
+describe("the inbox's own actions", () => {
+  it("says when a sync fails, and tries again from there", async () => {
+    vi.mocked(commands.reviewInbox).mockRejectedValueOnce(new Error("gh: not logged in"));
+    const { user } = setup();
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Couldn't sync pull requests")).toBeInTheDocument();
+    expect(within(alert).getByText(/gh: not logged in/)).toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await loaded();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("merges once however often Merge is clicked, and shows it merging", async () => {
+    render(DialogHost);
+    const { user } = setup();
+    await loaded();
+    let finish = () => {};
+    const merge = vi
+      .spyOn(previewCommands, "reviewMerge")
+      .mockImplementation(() => new Promise<null>((resolve) => (finish = () => resolve(null))));
+
+    const button = within(row(412)).getByRole("button", { name: "Merge" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const dialogs = await screen.findAllByRole("dialog");
+    expect(dialogs).toHaveLength(1);
+    await user.click(within(dialogs[0]).getByRole("button", { name: "Merge" }));
+
+    await waitFor(() => expect(within(row(412)).getByRole("button", { name: "Merging…" })).toBeDisabled());
+    expect(merge).toHaveBeenCalledOnce();
+    expect(merge).toHaveBeenCalledWith(MAIN, 412, expect.objectContaining({ method: "squash" }));
+    finish();
+    await waitFor(() => expect(within(row(412)).getByRole("button", { name: "Merge" })).toBeEnabled());
   });
 });

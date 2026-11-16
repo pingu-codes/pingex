@@ -193,10 +193,10 @@ describe("the primary action", () => {
   it("fits the PR's state", () => {
     expect(primaryAction(row(412)).label).toBe("Merge");
     expect(primaryAction(row(415)).label).toBe("Respond");
-    expect(primaryAction(row(418)).label).toBe("Fix CI in thread");
+    expect(primaryAction(row(418)).label).toBe("Fix CI in a new thread");
     expect(primaryAction(row(401)).label).toBe("Review changes since");
     expect(primaryAction(row(403), { stackAbove: true }).label).toBe("Review stack");
-    expect(primaryAction(row(409)).label).toBe("Start review");
+    expect(primaryAction(row(409)).label).toBe("Start agent review");
     expect(primaryAction(row(409), { agentReview: "running" }).label).toBe("Review");
     expect(primaryAction(row(420)).label).toBe("Open");
   });
