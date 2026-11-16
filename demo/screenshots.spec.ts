@@ -127,7 +127,7 @@ test("git worktrees", async ({ page }, info) => {
 
 test("pull-request review", async ({ page }, info) => {
   await openWorktrees(page);
-  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("tabpanel").getByRole("button", { name: "Pull requests", exact: true }).click();
   await expect(page.getByText("Add pull-request review view").first()).toBeVisible();
   await shoot(page, info, "19-review-list");
 

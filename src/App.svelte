@@ -3,7 +3,6 @@
   import { untrack } from "svelte";
   import {
     addWorktreeProject,
-    askCodexReview,
     focusSession,
     menuAction,
     moveSidebarItem,
@@ -321,7 +320,6 @@
               restackOnOpen={view.stackRestack}
               onBack={goBack}
               backLabel={backLabel()}
-              onAskCodex={askCodexReview}
             />
           {/key}
         </div>
@@ -341,17 +339,15 @@
             />
           {/key}
         </div>
-      {:else if review}
+      {:else if review && view.reviewPr !== null}
         <div class="min-h-0 flex-1">
           {#key view.epoch}
             <ReviewView
               repoDir={review.path}
-              repoName={review.name}
               initialPr={view.reviewPr}
               onBack={goBack}
               backLabel={backLabel()}
               onOpenPr={(number, move) => openReview(review, number, move)}
-              onAskCodex={askCodexReview}
             />
           {/key}
         </div>
@@ -391,7 +387,7 @@
               onManageWorkspace={openWorkspaceDialog}
               onOpenInApp={focusProjectPath}
               onRevealInFinder={(path) => commands.revealInFinder(path)}
-              onReview={() => openReview(detail)}
+              onReview={() => openPullRequests(detail.path)}
               onRenameProject={renameProjectAt}
               onOpenProjectPath={(path, tab) => {
                 const target = projectForCwd(path);

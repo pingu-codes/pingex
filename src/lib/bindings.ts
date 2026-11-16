@@ -477,17 +477,8 @@ export const commands = {
 	 *  rendered content cannot use this to run arbitrary shell.
 	 */
 	handoffLaunchTerminal: (threadId: string, cwd: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("handoff_launch_terminal", { threadId, cwd, window }),
-	reviewProviderStatus: (repoDir: string, window: HomeRoute | null = null) => __TAURI_INVOKE<ProviderStatus>("review_provider_status", { repoDir, window }),
 	reviewListPrs: (repoDir: string, window: HomeRoute | null = null) => __TAURI_INVOKE<PrSummary[]>("review_list_prs", { repoDir, window }),
 	reviewPrDetail: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<PrDetail>("review_pr_detail", { repoDir, number, window }),
-	reviewCheckFresh: (repoDir: string, number: number, knownHead: string, knownUpdatedAt: string, window: HomeRoute | null = null) => __TAURI_INVOKE<PrFreshness>("review_check_fresh", { repoDir, number, knownHead, knownUpdatedAt, window }),
-	reviewLocalDiff: (repoDir: string, base: string, head: string | null, window: HomeRoute | null = null) => __TAURI_INVOKE<PrFile[]>("review_local_diff", { repoDir, base, head, window }),
-	/**
-	 *  Submit a review. `commit_id` is the head SHA the reviewer read; pass it so
-	 *  the review and its inline comments stay on that commit even if the author
-	 *  pushes before submit.
-	 */
-	reviewSubmit: (repoDir: string, number: number, event: string, body: string, commitId: string | null, comments: PendingComment[], window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_submit", { repoDir, number, event, body, commitId, comments, window }),
 	reviewReply: (repoDir: string, number: number, commentId: number, body: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_reply", { repoDir, number, commentId, body, window }),
 	reviewResolveThread: (repoDir: string, threadId: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_resolve_thread", { repoDir, threadId, window }),
 	/**
@@ -531,8 +522,6 @@ export const commands = {
 	 *  force-push for "changes since".
 	 */
 	reviewMarkSeen: (repoDir: string, number: number, sha: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_mark_seen", { repoDir, number, sha, window }),
-	/**  Drop the refs kept for a closed PR. */
-	reviewForgetPr: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_forget_pr", { repoDir, number, window }),
 	reviewEditComment: (repoDir: string, comment: CommentRef, body: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_edit_comment", { repoDir, comment, body, window }),
 	reviewDeleteComment: (repoDir: string, comment: CommentRef, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_delete_comment", { repoDir, comment, window }),
 	reviewMerge: (repoDir: string, number: number, request: MergeRequest, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_merge", { repoDir, number, request, window }),
@@ -541,8 +530,6 @@ export const commands = {
 	reviewMarkReady: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_mark_ready", { repoDir, number, window }),
 	reviewCheckLogs: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<CheckLog[]>("review_check_logs", { repoDir, number, window }),
 	reviewRerunFailedChecks: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_rerun_failed_checks", { repoDir, number, window }),
-	/**  Open a PR from a pushed git branch; returns its number. */
-	reviewCreatePr: (repoDir: string, pr: NewPr, window: HomeRoute | null = null) => __TAURI_INVOKE<number>("review_create_pr", { repoDir, pr, window }),
 	reviewMyRepositories: (window: HomeRoute | null = null) => __TAURI_INVOKE<GitHubRepo[]>("review_my_repositories", { window }),
 	reviewRepositoriesRequestingReview: (window: HomeRoute | null = null) => __TAURI_INVOKE<ReviewRequests[]>("review_repositories_requesting_review", { window }),
 	/**  PR `number`'s pending review, if one was started. */
@@ -594,14 +581,6 @@ export const commands = {
 	reviewPrsOnlyRepositories: (window: HomeRoute | null = null) => __TAURI_INVOKE<Repository[]>("review_prs_only_repositories", { window }),
 	reviewAddPrsOnlyRepository: (slug: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_add_prs_only_repository", { slug, window }),
 	reviewRemovePrsOnlyRepository: (slug: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_remove_prs_only_repository", { slug, window }),
-	reviewSaveDraft: (provider: string, repo: string, prNumber: number, headSha: string, payload: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_save_draft", { provider, repo, prNumber, headSha, payload, window }),
-	reviewLoadDraft: (provider: string, repo: string, prNumber: number, window: HomeRoute | null = null) => __TAURI_INVOKE<{
-	headSha: string,
-	/**  Opaque JSON owned by the frontend (pending comments, chosen event). */
-	payload: string,
-	updatedAt: number,
-} | null>("review_load_draft", { provider, repo, prNumber, window }),
-	reviewDeleteDraft: (provider: string, repo: string, prNumber: number, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_delete_draft", { provider, repo, prNumber, window }),
 	reviewStackOverview: (repoDir: string, input: StackInput, window: HomeRoute | null = null) => __TAURI_INVOKE<StackOverview>("review_stack_overview", { repoDir, input, window }),
 	reviewPrsBehind: (repoDir: string, prs: PrBaseInput[], window: HomeRoute | null = null) => __TAURI_INVOKE<PrBehind[]>("review_prs_behind", { repoDir, prs, window }),
 	reviewRestackPlan: (repoDir: string, input: StackInput, from: number | null, window: HomeRoute | null = null) => __TAURI_INVOKE<RestackPlan>("review_restack_plan", { repoDir, input, from, window }),
@@ -624,18 +603,6 @@ export const commands = {
 	reviewCheckOut: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<CheckOutOutcome>("review_check_out", { repoDir, number, window }),
 	/**  Check out every open PR of GitHub stack `stack` in one worktree. */
 	reviewCheckOutStack: (repoDir: string, stack: number, window: HomeRoute | null = null) => __TAURI_INVOKE<CheckOutOutcome>("review_check_out_stack", { repoDir, stack, window }),
-	/**
-	 *  Bring checked-out PR `number` level with GitHub by fast-forwarding: its
-	 *  worktree, or for a stack's PR every open PR's git branch and the stack's
-	 *  worktree. Reads the heads from the last inbox sync. What can't
-	 *  fast-forward stays, and the checkouts returned say why.
-	 */
-	reviewUpdateCheckout: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<UpdateOutcome>("review_update_checkout", { repoDir, number, window }),
-	/**
-	 *  Fetch the heads of checked-out PRs that moved since they were last
-	 *  fetched, so their checkouts can count the new commits. Moves nothing.
-	 */
-	reviewFetchCheckoutHeads: (repoDir: string, window: HomeRoute | null = null) => __TAURI_INVOKE<number[]>("review_fetch_checkout_heads", { repoDir, window }),
 	/**
 	 *  Make the worktree at `path` PR `number`'s (its stack's, for a stack's
 	 *  PR), as Check out found it. Pingex never switches, fast-forwards or
@@ -681,13 +648,6 @@ export const commands = {
 	mainCheckout: boolean,
 	/**  GitHub's number for the stack whose worktree this is. */
 	stack: number | null,
-	/**  How the PR's git branch here stands against the PR's head. */
-	sync: CheckoutSync,
-	/**
-	 *  Why Update can't bring the branch level with the PR's head, when it
-	 *  is not level.
-	 */
-	updateBlocker: UpdateBlocker | null,
 } | null>("review_pr_checkout", { repoDir, number, window }),
 	/**
 	 *  Every checked-out PR of `repo_dir`, for the inbox and the Stack page.
@@ -750,7 +710,6 @@ export const commands = {
 	reviewRecordAgentReviewResult: (repoDir: string, id: string, message: string | null, error: string | null, window: HomeRoute | null = null) => __TAURI_INVOKE<AgentReview>("review_record_agent_review_result", { repoDir, id, message, error, window }),
 	reviewRerunAgentReview: (repoDir: string, id: string, targets: CheckoutTarget[], window: HomeRoute | null = null) => __TAURI_INVOKE<AgentReview>("review_rerun_agent_review", { repoDir, id, targets, window }),
 	reviewRerunOnNewCommits: (repoDir: string, heads: CheckoutTarget[], window: HomeRoute | null = null) => __TAURI_INVOKE<AgentReview[]>("review_rerun_on_new_commits", { repoDir, heads, window }),
-	reviewRemoveAgentReview: (repoDir: string, id: string, window: HomeRoute | null = null) => __TAURI_INVOKE<null>("review_remove_agent_review", { repoDir, id, window }),
 	reviewFindings: (repoDir: string, number: number, window: HomeRoute | null = null) => __TAURI_INVOKE<Finding[]>("review_findings", { repoDir, number, window }),
 	reviewSetFindingState: (repoDir: string, id: string, findingState: FindingState, reason: "notAProblem" | "alreadyRaised" | "outOfScope" | 
 /**
@@ -1301,25 +1260,6 @@ localStackWarning: string | null } |
 number: number; branch: string; path: string; 
 /**  `path` is the repository's main clone. */
 mainClone: boolean };
-
-/**
- *  How a checked-out PR's git branch stands against the PR's head on GitHub,
- *  as of the last inbox sync.
- */
-export type CheckoutSync = 
-/**  At the PR's head, or nothing to compare with. */
-"upToDate" | 
-/**  Missing commits the PR has (`behind` of them), and nothing more. */
-"behind" | 
-/**  Commits the PR lacks (`ahead` of them), and nothing missing. */
-"ahead" | 
-/**  Both: commits of its own and commits the PR has. */
-"diverged" | 
-/**
- *  The PR's head moved to a commit not fetched yet, so it can't be
- *  counted against.
- */
-"notFetched";
 
 /**
  *  A PR as the desk works on it: its head, whether it is mine and its place
@@ -2318,14 +2258,6 @@ export type ModelUsage = {
 	turns: number,
 };
 
-/**  A git branch Update fast-forwarded. */
-export type MovedBranch = {
-	number: number,
-	branch: string,
-	/**  The commits it gained. */
-	commits: number,
-};
-
 /**  Why a PR needs the viewer: the first reason that holds. */
 export type NeedsMe = 
 /**  My review is requested and I have not reviewed its current head. */
@@ -2338,17 +2270,6 @@ export type NeedsMe =
 "unresolved" | 
 /**  Mine, approved, out of draft and green. */
 "readyToMerge";
-
-/**  A pull request to open, for "Add git branch on top" and "Split". */
-export type NewPr = {
-	/**  The git branch it merges into. */
-	base: string,
-	/**  The git branch with its commits, already pushed. */
-	head: string,
-	title: string,
-	body: string,
-	draft: boolean,
-};
 
 /**
  *  Codex spells the user-facing line differently per notification
@@ -2382,17 +2303,6 @@ export type PatchUpdatedParams = {
 	turnId?: string | null,
 	itemId?: string | null,
 	changes?: unknown,
-};
-
-/**  One pending inline comment to attach to a submitted review. */
-export type PendingComment = {
-	path: string,
-	line: number,
-	side?: string | null,
-	/**  The first line of a multi-line comment; `line` is its last. */
-	startLine?: number | null,
-	startSide?: string | null,
-	body: string,
 };
 
 /**
@@ -2523,13 +2433,6 @@ export type PrCheckout = {
 	mainCheckout: boolean,
 	/**  GitHub's number for the stack whose worktree this is. */
 	stack: number | null,
-	/**  How the PR's git branch here stands against the PR's head. */
-	sync: CheckoutSync,
-	/**
-	 *  Why Update can't bring the branch level with the PR's head, when it
-	 *  is not level.
-	 */
-	updateBlocker: UpdateBlocker | null,
 };
 
 /**
@@ -2649,13 +2552,6 @@ export type PrFileContents = {
 	truncated: boolean,
 };
 
-/**  Result of comparing a locally-open PR against the current remote. */
-export type PrFreshness = {
-	stale: boolean,
-	remoteHead: string,
-	remoteUpdatedAt: string,
-};
-
 /**  A thread's PR link: the PR it is about and where it started. Only the PR number (and whether the PR is mine) ever changes. */
 export type PrLink = {
 	threadId: string,
@@ -2710,7 +2606,7 @@ export type PrStack = {
 	prs: StackPr[],
 };
 
-/**  A single open pull request in the PR picker. */
+/**  A single open pull request, as Move to PR lists it. */
 export type PrSummary = {
 	number: number,
 	title: string,
@@ -2889,16 +2785,6 @@ export type PromptPartKind =
 "compaction" | 
 /**  Tool definitions, and whatever else nothing names. */
 "tools" | "other";
-
-/**  Availability and auth state of the active review provider. */
-export type ProviderStatus = {
-	/**  The `gh` executable is on PATH. */
-	installed: boolean,
-	/**  `gh auth status` reports a logged-in account. */
-	authenticated: boolean,
-	/**  An actionable message when the provider is not ready. */
-	message: string | null,
-};
 
 /**  What pruning closed PRs removed. */
 export type PruneReport = {
@@ -3088,13 +2974,6 @@ export type RestackProgress = {
 };
 
 export type RestackStatus = "waiting" | "replayed" | "unchanged" | "conflict";
-
-export type ReviewDraft = {
-	headSha: string,
-	/**  Opaque JSON owned by the frontend (pending comments, chosen event). */
-	payload: string,
-	updatedAt: number,
-};
 
 /**  A repository with open PRs that ask the signed-in account for review. */
 export type ReviewRequests = {
@@ -3729,35 +3608,6 @@ export type UnknownNotification = {
 	params: unknown,
 };
 
-/**
- *  Why Update leaves a PR's git branch where it is. Update only ever
- *  fast-forwards.
- */
-export type UpdateBlocker = 
-/**  Uncommitted or untracked files in the worktree. */
-"dirty" | 
-/**  The branch has commits the PR lacks. */
-"localCommits" | 
-/**  The worktree is on another git branch than the PR's. */
-"offPrBranch" | 
-/**  The worktree is not on a git branch. */
-"detached" | 
-/**  A rebase is stopped in the worktree. */
-"rebaseInProgress";
-
-/**  What Update did to a checked-out PR (for a stack's PR, the whole stack). */
-export type UpdateOutcome = {
-	/**
-	 *  Each PR updated, as it is on disk now: the one asked for, or every
-	 *  open PR of its stack.
-	 */
-	checkouts: PrCheckout[],
-	/**  The git branches that moved. */
-	moved: MovedBranch[],
-	/**  A stack's git branches left where they were, and why. */
-	kept: KeptBranch[],
-};
-
 export type UpdateWorkspaceInput = {
 	workspaceId: string,
 	name: string,
@@ -3970,4 +3820,4 @@ function makeEvent<T>(name: string, serialize?: (payload: T) => unknown, deseria
 
 
 /** Command argument names for explicit Home routing. */
-export const commandArguments = {"addNativeSideQuestion":["parentThreadId","sideThreadId","title","window"],"addProfileProject":["path","host"],"addProject":["path","window"],"addProjectSource":["projectPath","sourcePath","kind","window"],"addSideQuestion":["parentThreadId","sideThreadId","title","inheritedTurns","window"],"addThreadBranch":["parentThreadId","threadId","replacedTurnId","inheritedTurns","window"],"addWorktreeProject":["path","window"],"allowThreadImage":["path","window"],"answerNativeSideQuestion":["parentThreadId","sideThreadId","requestId","window"],"applySessionFocus":["hide","collapseProjects","collapseFolders","window"],"archiveThread":["threadId","window"],"autoNameThread":["threadId","seed","window"],"backgroundTerminalTerminate":["threadId","processId","window"],"backgroundTerminalsClean":["threadId","window"],"backgroundTerminalsList":["threadId","window"],"bootstrap":["window"],"bootstrapProfile":["refresh"],"browserConnect":[],"browserFocusTab":["chromeTabId"],"browserInstallHelper":["reveal"],"browserLabelThread":["threadId","label"],"browserOverview":["threadId"],"browserReleaseTab":["threadId","targetId"],"browserResolveApproval":["id","decision"],"browserRevokeSite":["threadId","site"],"browserSetFullAccess":["threadId","enabled"],"browserSetSettings":["enabled","channel"],"browserStop":["threadId"],"cancelNativeSideQuestion":["parentThreadId","sideThreadId","requestId","window"],"clearWireLog":[],"compactThread":["threadId","window"],"copyText":["text"],"createSidebarFolder":["scope","parentId","name","window"],"createSkill":["name","description","body","cwds","window"],"createThreadSection":["name","color","window"],"createWorkspace":["input","window"],"deleteDraft":["project","window"],"deleteMemory":["homeId","path","projects"],"deleteSidebarFolder":["id","window"],"deleteSkill":["path","cwds","window"],"deleteThread":["threadId","window"],"deleteThreadSection":["sectionId","window"],"disconnectConnection":["clientId","window"],"forkThread":["threadId","beforeTurnId","lastTurnId","cwd","window"],"getQuickShortcut":[],"gitBranches":["dir","limit","window"],"gitCheckoutBranch":["dir","name","force","window"],"gitCommit":["dir","message","window"],"gitContext":["dir","window"],"gitCreateBranch":["dir","name","base","checkout","window"],"gitDiscard":["dir","paths","untrackedPaths","window"],"gitFetch":["dir","window"],"gitFileDiff":["dir","base","path","untracked","maxBytes","window"],"gitPull":["dir","window"],"gitPush":["dir","setUpstream","window"],"gitRecentCommits":["dir","limit","window"],"gitRepoInfo":["dir","window"],"gitSegmentDiff":["repoDir","baseSha","headSha","window"],"gitStage":["dir","paths","window"],"gitStagedFileDiff":["dir","path","maxBytes","window"],"gitStatus":["dir","window"],"gitThreadChanges":["threadId","cwd","scope","window"],"gitUnstage":["dir","paths","window"],"gitWorkingDiff":["repoDir","baseSha","window"],"gitWorktreeAdd":["repoDir","request","window"],"gitWorktreeAddTemp":["repoDir","window"],"gitWorktreeHandoff":["worktreePath","targetDir","commitUncommitted","branchName","window"],"gitWorktreeHandoffPreflight":["worktreePath","targetDir","window"],"gitWorktreeLock":["repoDir","path","reason","window"],"gitWorktreePrune":["repoDir","window"],"gitWorktreeRemove":["repoDir","path","force","window"],"gitWorktreeUnlock":["repoDir","path","window"],"gitWorktrees":["repoDir","window"],"handoffCommand":["threadId","cwd","window"],"handoffLaunchTerminal":["threadId","cwd","window"],"handoffThreadLink":["threadId","cwd","label","window"],"interruptTurn":["threadId","turnId","window"],"invalidateThreadCache":["threadId","window"],"listConnections":["window"],"listHarnessModels":["harness","window"],"listIntegrations":["cwds","forceReload","window"],"listMcpServerStatus":["window"],"listMemories":["projects"],"listModels":["window"],"listProjectFiles":["root","window"],"listProjectSources":["projectPath","window"],"listSkillsFor":["cwds","window"],"listSubagents":["threadId","window"],"listThreadsPage":["cursor","pageSize","archived","projectPath","window"],"listWslDistros":[],"loadDraft":["project","window"],"mcpOauthLogin":["name","window"],"moveThreadToSection":["threadId","sectionId","window"],"moveThreadToWorkspace":["threadId","workspaceId","window"],"openExternalUrl":["url"],"openHomeWindow":["path","host"],"openInZed":["path","window"],"placeSidebarItem":["scope","item","parentId","siblings","window"],"prepareNativeSideQuestion":["parentThreadId","sideThreadId","question","window"],"prepareProfileWorkspace":["sourceHomeKey","workspaceId","targetHomeKey"],"queueAdd":["threadId","input","clientUserMessageId","window"],"queueDelete":["threadId","queuedSubmissionId","window"],"queueList":["threadId","cursor","window"],"queueReorder":["threadId","queuedSubmissionIds","window"],"queueUpdate":["threadId","queuedSubmissionId","input","window"],"quickOpenFullThread":["threadId"],"readAccountRateLimits":["window"],"readCodexServerInfo":["window"],"readConfigSettings":["window"],"readContextBreakdown":["threadId","window"],"readFilePreview":["path","maxBytes","window"],"readHomeOverview":["window"],"readHomeStatus":["id"],"readLaunchState":["window"],"readMemory":["homeId","path"],"readNativeSideQuestion":["parentThreadId","sideThreadId","window"],"readPromptPartsText":["threadId","window"],"readRuntimeSettings":["window"],"readSkill":["path","window"],"readThread":["threadId","window"],"readThreadUsage":["threadId","window"],"readUsageBreakdown":["scope","since","window"],"readWireLog":["window"],"recordUserInputRequest":["threadId","turnId","itemId","item","afterItemId","window"],"refreshConnections":["window"],"registerProfileHome":["harness","host","configDir","binary","label"],"reindexSource":["id","window"],"remotePairingStart":["window"],"remotePairingStatus":["pairingCode","window"],"removeMcpServer":["name","window"],"removeProfileHome":["id"],"removeProject":["path","window"],"removeProjectSource":["id","projectPath","window"],"removeRecentHome":["path","host","window"],"removeSideQuestion":["sideThreadId","window"],"removeStaged":["id","window"],"renameConnection":["clientId","name","window"],"renameProject":["path","name","window"],"renameSidebarFolder":["id","name","window"],"renameThread":["threadId","name","window"],"resetSidebarOrder":["scope","window"],"respondApproval":["requestId","decision","window"],"respondServerRequest":["requestId","result","window"],"respondUserInput":["requestId","answers","threadId","turnId","itemId","item","window"],"revealInFinder":["path","window"],"revertThread":["threadId","beforeTurnId","keptTurnIds","window"],"reviewAbortRestack":["repoDir","stack","window"],"reviewActiveAgentReviews":["window"],"reviewAddPrsOnlyRepository":["slug","window"],"reviewAddRule":["repoDir","rule","window"],"reviewAddStackBranch":["repoDir","input","name","below","window"],"reviewAdoptWorktree":["repoDir","number","path","window"],"reviewAgentReviewPrompt":["repoDir","id","window"],"reviewAgentReviewStarted":["repoDir","id","threadId","window"],"reviewAgentReviews":["repoDir","window"],"reviewBranchProgress":["threadId","window"],"reviewChangesSince":["repoDir","number","baseSha","headSha","window"],"reviewCheckFresh":["repoDir","number","knownHead","knownUpdatedAt","window"],"reviewCheckLogs":["repoDir","number","window"],"reviewCheckOut":["repoDir","number","window"],"reviewCheckOutStack":["repoDir","stack","window"],"reviewCheckOutThreadCommit":["threadId","start","window"],"reviewClaimAgentReviews":["window"],"reviewCloneRepository":["parentDir","url","name","host","window"],"reviewClose":["repoDir","number","window"],"reviewContinueRestack":["repoDir","stack","window"],"reviewCreatePr":["repoDir","pr","window"],"reviewDeleteComment":["repoDir","comment","window"],"reviewDeleteDraft":["provider","repo","prNumber","window"],"reviewDeleteMergedBranches":["repoDir","input","window"],"reviewDiff":["repoDir","baseSha","headSha","window"],"reviewDiscardPendingReview":["repoDir","number","window"],"reviewEditComment":["repoDir","comment","body","window"],"reviewEnqueueAgentReview":["repoDir","request","window"],"reviewFetchCheckoutHeads":["repoDir","window"],"reviewFetchPrs":["repoDir","numbers","window"],"reviewFile":["repoDir","sha","path","window"],"reviewFindClones":["slugs","cwds","window"],"reviewFindings":["repoDir","number","window"],"reviewFoldIntoParent":["repoDir","input","number","window"],"reviewForgetPr":["repoDir","number","window"],"reviewGithubAccount":["window"],"reviewInbox":["repoDir","window"],"reviewInspectFolder":["folder","host","window"],"reviewLinkClone":["repoDir","slug","window"],"reviewLinkThread":["repoDir","threadId","number","window"],"reviewListPrs":["repoDir","window"],"reviewLoadDraft":["provider","repo","prNumber","window"],"reviewLocalDiff":["repoDir","base","head","window"],"reviewManagedWorktreeAt":["dir","window"],"reviewMarkActivitySeen":["repoDir","numbers","window"],"reviewMarkReady":["repoDir","number","window"],"reviewMarkSeen":["repoDir","number","sha","window"],"reviewMerge":["repoDir","number","request","window"],"reviewMoveThreadToPr":["threadId","number","window"],"reviewMutePr":["repoDir","number","headSha","window"],"reviewMyRepositories":["window"],"reviewPendingReview":["repoDir","number","window"],"reviewPrCheckout":["repoDir","number","window"],"reviewPrCheckouts":["repoDir","window"],"reviewPrDetail":["repoDir","number","window"],"reviewPrLinks":["window"],"reviewProviderStatus":["repoDir","window"],"reviewPrsBehind":["repoDir","prs","window"],"reviewPrsOnlyRepositories":["window"],"reviewPruneClosed":["repoDir","openNumbers","complete","window"],"reviewPushStack":["repoDir","input","only","window"],"reviewPushToPr":["repoDir","number","window"],"reviewRecordAgentReviewResult":["repoDir","id","message","error","window"],"reviewRemoveAgentReview":["repoDir","id","window"],"reviewRemoveFromStack":["repoDir","input","number","window"],"reviewRemovePrWorktree":["repoDir","number","window"],"reviewRemovePrsOnlyRepository":["slug","window"],"reviewRemoveRule":["repoDir","id","window"],"reviewRenameStackBranch":["repoDir","input","number","to","window"],"reviewReorderStack":["repoDir","input","order","window"],"reviewReply":["repoDir","number","commentId","body","window"],"reviewRepositoriesRequestingReview":["window"],"reviewRepository":["repoDir","window"],"reviewRepositoryAccount":["repoDir","window"],"reviewRepositorySettings":["repoDir","window"],"reviewRerunAgentReview":["repoDir","id","targets","window"],"reviewRerunFailedChecks":["repoDir","number","window"],"reviewRerunOnNewCommits":["repoDir","heads","window"],"reviewResolveThread":["repoDir","threadId","window"],"reviewRestack":["repoDir","input","from","window"],"reviewRestackPlan":["repoDir","input","from","window"],"reviewRetarget":["repoDir","number","base","window"],"reviewRules":["repoDir","window"],"reviewRunCheckoutSetup":["repoDir","number","window"],"reviewSaveDraft":["provider","repo","prNumber","headSha","payload","window"],"reviewSavePendingReview":["repoDir","number","review","window"],"reviewSaveRepositorySettings":["repoDir","settings","window"],"reviewSetFindingState":["repoDir","id","findingState","reason","note","window"],"reviewSetRepositoryAccount":["repoDir","login","window"],"reviewSetViewed":["repoDir","number","files","viewed","window"],"reviewSplitBranch":["repoDir","input","number","split","window"],"reviewStackOverview":["repoDir","input","window"],"reviewStacks":["repoDir","window"],"reviewSubmit":["repoDir","number","event","body","commitId","comments","window"],"reviewSubmitPendingReview":["repoDir","number","window"],"reviewSwitchGithubAccount":["login","window"],"reviewSwitchStackBranch":["repoDir","number","window"],"reviewUpdateCheckout":["repoDir","number","window"],"reviewUpdateRule":["repoDir","id","rule","window"],"reviewViewedFiles":["repoDir","number","files","window"],"reviewWorktreeContext":["dir","window"],"revokeConnection":["clientId","window"],"saveDraft":["project","content","window"],"saveMcpServer":["server","window"],"saveProjectInstructions":["projectPath","instructions","window"],"searchProjectFiles":["root","query","limit","window"],"searchThreads":["query","cursor","filter","generation","window"],"searchWorkspace":["projectPath","query","cursor","generation","window"],"selectCodexHome":["path","host","window"],"setCodexBinary":["path","window"],"setIntegrationEnabled":["kind","id","enabled","projectPath","window"],"setMcpEnabled":["name","enabled","window"],"setMemoryToggle":["homeId","key","value","projects"],"setProfileDefaultHome":["id"],"setProjectArchived":["path","archived","window"],"setProjectExpanded":["path","expanded","window"],"setProjectPinned":["path","pinned","window"],"setQuickShortcut":["accelerator"],"setSidebarFolderExpanded":["id","expanded","window"],"setSkillEnabled":["name","enabled","path","window"],"setThreadBranchEditTurn":["threadId","editTurnId","window"],"setThreadPinned":["threadId","pinned","window"],"setThreadsHidden":["threadIds","hidden","window"],"setWireLogging":["enabled","window"],"sideQuestionMode":["parentThreadId","window"],"stageAttachment":["sourcePath","window"],"stageClipboardImage":["filename","mime","bytes","window"],"startReview":["threadId","target","window"],"startThread":["cwd","workspaceId","harness","window"],"startTurn":["threadId","input","options","window"],"steerTurn":["threadId","expectedTurnId","input","clientId","window"],"threadGoalClear":["threadId","window"],"threadGoalGet":["threadId","window"],"threadGoalSet":["threadId","objective","status","tokenBudget","clearTokenBudget","window"],"threadsWithActiveTurns":["window"],"threadsWithUnansweredQuestions":["window"],"unarchiveThread":["threadId","window"],"updateProfileHome":["id","configDir","binary","label"],"updateRuntimeSettings":["codexHome","codexBinary","claudeBinary","claudeConfigDir","codexHost","claudeHost","window"],"updateSubagentPolicy":["threadId","modelPolicy","reasoningEffortPolicy","window"],"updateThreadSection":["sectionId","name","color","window"],"updateTurnSettings":["threadId","turnId","model","effort","speedTier","window"],"updateWorkspace":["input","window"],"writeConfigSetting":["key","value","unset","window"],"writeMemory":["homeId","path","contents","projects"]} as const;
+export const commandArguments = {"addNativeSideQuestion":["parentThreadId","sideThreadId","title","window"],"addProfileProject":["path","host"],"addProject":["path","window"],"addProjectSource":["projectPath","sourcePath","kind","window"],"addSideQuestion":["parentThreadId","sideThreadId","title","inheritedTurns","window"],"addThreadBranch":["parentThreadId","threadId","replacedTurnId","inheritedTurns","window"],"addWorktreeProject":["path","window"],"allowThreadImage":["path","window"],"answerNativeSideQuestion":["parentThreadId","sideThreadId","requestId","window"],"applySessionFocus":["hide","collapseProjects","collapseFolders","window"],"archiveThread":["threadId","window"],"autoNameThread":["threadId","seed","window"],"backgroundTerminalTerminate":["threadId","processId","window"],"backgroundTerminalsClean":["threadId","window"],"backgroundTerminalsList":["threadId","window"],"bootstrap":["window"],"bootstrapProfile":["refresh"],"browserConnect":[],"browserFocusTab":["chromeTabId"],"browserInstallHelper":["reveal"],"browserLabelThread":["threadId","label"],"browserOverview":["threadId"],"browserReleaseTab":["threadId","targetId"],"browserResolveApproval":["id","decision"],"browserRevokeSite":["threadId","site"],"browserSetFullAccess":["threadId","enabled"],"browserSetSettings":["enabled","channel"],"browserStop":["threadId"],"cancelNativeSideQuestion":["parentThreadId","sideThreadId","requestId","window"],"clearWireLog":[],"compactThread":["threadId","window"],"copyText":["text"],"createSidebarFolder":["scope","parentId","name","window"],"createSkill":["name","description","body","cwds","window"],"createThreadSection":["name","color","window"],"createWorkspace":["input","window"],"deleteDraft":["project","window"],"deleteMemory":["homeId","path","projects"],"deleteSidebarFolder":["id","window"],"deleteSkill":["path","cwds","window"],"deleteThread":["threadId","window"],"deleteThreadSection":["sectionId","window"],"disconnectConnection":["clientId","window"],"forkThread":["threadId","beforeTurnId","lastTurnId","cwd","window"],"getQuickShortcut":[],"gitBranches":["dir","limit","window"],"gitCheckoutBranch":["dir","name","force","window"],"gitCommit":["dir","message","window"],"gitContext":["dir","window"],"gitCreateBranch":["dir","name","base","checkout","window"],"gitDiscard":["dir","paths","untrackedPaths","window"],"gitFetch":["dir","window"],"gitFileDiff":["dir","base","path","untracked","maxBytes","window"],"gitPull":["dir","window"],"gitPush":["dir","setUpstream","window"],"gitRecentCommits":["dir","limit","window"],"gitRepoInfo":["dir","window"],"gitSegmentDiff":["repoDir","baseSha","headSha","window"],"gitStage":["dir","paths","window"],"gitStagedFileDiff":["dir","path","maxBytes","window"],"gitStatus":["dir","window"],"gitThreadChanges":["threadId","cwd","scope","window"],"gitUnstage":["dir","paths","window"],"gitWorkingDiff":["repoDir","baseSha","window"],"gitWorktreeAdd":["repoDir","request","window"],"gitWorktreeAddTemp":["repoDir","window"],"gitWorktreeHandoff":["worktreePath","targetDir","commitUncommitted","branchName","window"],"gitWorktreeHandoffPreflight":["worktreePath","targetDir","window"],"gitWorktreeLock":["repoDir","path","reason","window"],"gitWorktreePrune":["repoDir","window"],"gitWorktreeRemove":["repoDir","path","force","window"],"gitWorktreeUnlock":["repoDir","path","window"],"gitWorktrees":["repoDir","window"],"handoffCommand":["threadId","cwd","window"],"handoffLaunchTerminal":["threadId","cwd","window"],"handoffThreadLink":["threadId","cwd","label","window"],"interruptTurn":["threadId","turnId","window"],"invalidateThreadCache":["threadId","window"],"listConnections":["window"],"listHarnessModels":["harness","window"],"listIntegrations":["cwds","forceReload","window"],"listMcpServerStatus":["window"],"listMemories":["projects"],"listModels":["window"],"listProjectFiles":["root","window"],"listProjectSources":["projectPath","window"],"listSkillsFor":["cwds","window"],"listSubagents":["threadId","window"],"listThreadsPage":["cursor","pageSize","archived","projectPath","window"],"listWslDistros":[],"loadDraft":["project","window"],"mcpOauthLogin":["name","window"],"moveThreadToSection":["threadId","sectionId","window"],"moveThreadToWorkspace":["threadId","workspaceId","window"],"openExternalUrl":["url"],"openHomeWindow":["path","host"],"openInZed":["path","window"],"placeSidebarItem":["scope","item","parentId","siblings","window"],"prepareNativeSideQuestion":["parentThreadId","sideThreadId","question","window"],"prepareProfileWorkspace":["sourceHomeKey","workspaceId","targetHomeKey"],"queueAdd":["threadId","input","clientUserMessageId","window"],"queueDelete":["threadId","queuedSubmissionId","window"],"queueList":["threadId","cursor","window"],"queueReorder":["threadId","queuedSubmissionIds","window"],"queueUpdate":["threadId","queuedSubmissionId","input","window"],"quickOpenFullThread":["threadId"],"readAccountRateLimits":["window"],"readCodexServerInfo":["window"],"readConfigSettings":["window"],"readContextBreakdown":["threadId","window"],"readFilePreview":["path","maxBytes","window"],"readHomeOverview":["window"],"readHomeStatus":["id"],"readLaunchState":["window"],"readMemory":["homeId","path"],"readNativeSideQuestion":["parentThreadId","sideThreadId","window"],"readPromptPartsText":["threadId","window"],"readRuntimeSettings":["window"],"readSkill":["path","window"],"readThread":["threadId","window"],"readThreadUsage":["threadId","window"],"readUsageBreakdown":["scope","since","window"],"readWireLog":["window"],"recordUserInputRequest":["threadId","turnId","itemId","item","afterItemId","window"],"refreshConnections":["window"],"registerProfileHome":["harness","host","configDir","binary","label"],"reindexSource":["id","window"],"remotePairingStart":["window"],"remotePairingStatus":["pairingCode","window"],"removeMcpServer":["name","window"],"removeProfileHome":["id"],"removeProject":["path","window"],"removeProjectSource":["id","projectPath","window"],"removeRecentHome":["path","host","window"],"removeSideQuestion":["sideThreadId","window"],"removeStaged":["id","window"],"renameConnection":["clientId","name","window"],"renameProject":["path","name","window"],"renameSidebarFolder":["id","name","window"],"renameThread":["threadId","name","window"],"resetSidebarOrder":["scope","window"],"respondApproval":["requestId","decision","window"],"respondServerRequest":["requestId","result","window"],"respondUserInput":["requestId","answers","threadId","turnId","itemId","item","window"],"revealInFinder":["path","window"],"revertThread":["threadId","beforeTurnId","keptTurnIds","window"],"reviewAbortRestack":["repoDir","stack","window"],"reviewActiveAgentReviews":["window"],"reviewAddPrsOnlyRepository":["slug","window"],"reviewAddRule":["repoDir","rule","window"],"reviewAddStackBranch":["repoDir","input","name","below","window"],"reviewAdoptWorktree":["repoDir","number","path","window"],"reviewAgentReviewPrompt":["repoDir","id","window"],"reviewAgentReviewStarted":["repoDir","id","threadId","window"],"reviewAgentReviews":["repoDir","window"],"reviewBranchProgress":["threadId","window"],"reviewChangesSince":["repoDir","number","baseSha","headSha","window"],"reviewCheckLogs":["repoDir","number","window"],"reviewCheckOut":["repoDir","number","window"],"reviewCheckOutStack":["repoDir","stack","window"],"reviewCheckOutThreadCommit":["threadId","start","window"],"reviewClaimAgentReviews":["window"],"reviewCloneRepository":["parentDir","url","name","host","window"],"reviewClose":["repoDir","number","window"],"reviewContinueRestack":["repoDir","stack","window"],"reviewDeleteComment":["repoDir","comment","window"],"reviewDeleteMergedBranches":["repoDir","input","window"],"reviewDiff":["repoDir","baseSha","headSha","window"],"reviewDiscardPendingReview":["repoDir","number","window"],"reviewEditComment":["repoDir","comment","body","window"],"reviewEnqueueAgentReview":["repoDir","request","window"],"reviewFetchPrs":["repoDir","numbers","window"],"reviewFile":["repoDir","sha","path","window"],"reviewFindClones":["slugs","cwds","window"],"reviewFindings":["repoDir","number","window"],"reviewFoldIntoParent":["repoDir","input","number","window"],"reviewGithubAccount":["window"],"reviewInbox":["repoDir","window"],"reviewInspectFolder":["folder","host","window"],"reviewLinkClone":["repoDir","slug","window"],"reviewLinkThread":["repoDir","threadId","number","window"],"reviewListPrs":["repoDir","window"],"reviewManagedWorktreeAt":["dir","window"],"reviewMarkActivitySeen":["repoDir","numbers","window"],"reviewMarkReady":["repoDir","number","window"],"reviewMarkSeen":["repoDir","number","sha","window"],"reviewMerge":["repoDir","number","request","window"],"reviewMoveThreadToPr":["threadId","number","window"],"reviewMutePr":["repoDir","number","headSha","window"],"reviewMyRepositories":["window"],"reviewPendingReview":["repoDir","number","window"],"reviewPrCheckout":["repoDir","number","window"],"reviewPrCheckouts":["repoDir","window"],"reviewPrDetail":["repoDir","number","window"],"reviewPrLinks":["window"],"reviewPrsBehind":["repoDir","prs","window"],"reviewPrsOnlyRepositories":["window"],"reviewPruneClosed":["repoDir","openNumbers","complete","window"],"reviewPushStack":["repoDir","input","only","window"],"reviewPushToPr":["repoDir","number","window"],"reviewRecordAgentReviewResult":["repoDir","id","message","error","window"],"reviewRemoveFromStack":["repoDir","input","number","window"],"reviewRemovePrWorktree":["repoDir","number","window"],"reviewRemovePrsOnlyRepository":["slug","window"],"reviewRemoveRule":["repoDir","id","window"],"reviewRenameStackBranch":["repoDir","input","number","to","window"],"reviewReorderStack":["repoDir","input","order","window"],"reviewReply":["repoDir","number","commentId","body","window"],"reviewRepositoriesRequestingReview":["window"],"reviewRepository":["repoDir","window"],"reviewRepositoryAccount":["repoDir","window"],"reviewRepositorySettings":["repoDir","window"],"reviewRerunAgentReview":["repoDir","id","targets","window"],"reviewRerunFailedChecks":["repoDir","number","window"],"reviewRerunOnNewCommits":["repoDir","heads","window"],"reviewResolveThread":["repoDir","threadId","window"],"reviewRestack":["repoDir","input","from","window"],"reviewRestackPlan":["repoDir","input","from","window"],"reviewRetarget":["repoDir","number","base","window"],"reviewRules":["repoDir","window"],"reviewRunCheckoutSetup":["repoDir","number","window"],"reviewSavePendingReview":["repoDir","number","review","window"],"reviewSaveRepositorySettings":["repoDir","settings","window"],"reviewSetFindingState":["repoDir","id","findingState","reason","note","window"],"reviewSetRepositoryAccount":["repoDir","login","window"],"reviewSetViewed":["repoDir","number","files","viewed","window"],"reviewSplitBranch":["repoDir","input","number","split","window"],"reviewStackOverview":["repoDir","input","window"],"reviewStacks":["repoDir","window"],"reviewSubmitPendingReview":["repoDir","number","window"],"reviewSwitchGithubAccount":["login","window"],"reviewSwitchStackBranch":["repoDir","number","window"],"reviewUpdateRule":["repoDir","id","rule","window"],"reviewViewedFiles":["repoDir","number","files","window"],"reviewWorktreeContext":["dir","window"],"revokeConnection":["clientId","window"],"saveDraft":["project","content","window"],"saveMcpServer":["server","window"],"saveProjectInstructions":["projectPath","instructions","window"],"searchProjectFiles":["root","query","limit","window"],"searchThreads":["query","cursor","filter","generation","window"],"searchWorkspace":["projectPath","query","cursor","generation","window"],"selectCodexHome":["path","host","window"],"setCodexBinary":["path","window"],"setIntegrationEnabled":["kind","id","enabled","projectPath","window"],"setMcpEnabled":["name","enabled","window"],"setMemoryToggle":["homeId","key","value","projects"],"setProfileDefaultHome":["id"],"setProjectArchived":["path","archived","window"],"setProjectExpanded":["path","expanded","window"],"setProjectPinned":["path","pinned","window"],"setQuickShortcut":["accelerator"],"setSidebarFolderExpanded":["id","expanded","window"],"setSkillEnabled":["name","enabled","path","window"],"setThreadBranchEditTurn":["threadId","editTurnId","window"],"setThreadPinned":["threadId","pinned","window"],"setThreadsHidden":["threadIds","hidden","window"],"setWireLogging":["enabled","window"],"sideQuestionMode":["parentThreadId","window"],"stageAttachment":["sourcePath","window"],"stageClipboardImage":["filename","mime","bytes","window"],"startReview":["threadId","target","window"],"startThread":["cwd","workspaceId","harness","window"],"startTurn":["threadId","input","options","window"],"steerTurn":["threadId","expectedTurnId","input","clientId","window"],"threadGoalClear":["threadId","window"],"threadGoalGet":["threadId","window"],"threadGoalSet":["threadId","objective","status","tokenBudget","clearTokenBudget","window"],"threadsWithActiveTurns":["window"],"threadsWithUnansweredQuestions":["window"],"unarchiveThread":["threadId","window"],"updateProfileHome":["id","configDir","binary","label"],"updateRuntimeSettings":["codexHome","codexBinary","claudeBinary","claudeConfigDir","codexHost","claudeHost","window"],"updateSubagentPolicy":["threadId","modelPolicy","reasoningEffortPolicy","window"],"updateThreadSection":["sectionId","name","color","window"],"updateTurnSettings":["threadId","turnId","model","effort","speedTier","window"],"updateWorkspace":["input","window"],"writeConfigSetting":["key","value","unset","window"],"writeMemory":["homeId","path","contents","projects"]} as const;

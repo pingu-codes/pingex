@@ -29,8 +29,7 @@ use self::run::Gh;
 use super::provider::{GitHubProvider, LocalStack};
 use super::types::{
     CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeRequest, NewPr, PrDetail,
-    PrHead, PrSummary, ProviderStatus, RepositoryAccount, ReviewRequests, ReviewSubmission,
-    StackListing,
+    PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
 };
 use crate::util::host::Host;
 
@@ -85,10 +84,6 @@ impl GhCli {
 }
 
 impl GitHubProvider for GhCli {
-    fn status(&self) -> ProviderStatus {
-        run::provider_status(&self.global())
-    }
-
     fn repo(&self) -> Result<String, String> {
         let (owner, name) = inbox::repo_slug(&self.gh()?)?;
         Ok(format!("{owner}/{name}"))
@@ -127,10 +122,6 @@ impl GitHubProvider for GhCli {
 
     fn pr_detail(&self, number: i64) -> Result<PrDetail, String> {
         reads::fetch_pr_detail(&self.gh()?, number)
-    }
-
-    fn pr_head(&self, number: i64) -> Result<PrHead, String> {
-        reads::pr_head(&self.gh()?, number)
     }
 
     fn stacks(&self) -> Result<StackListing, String> {

@@ -3,9 +3,9 @@
 
 use serde_json::Value;
 
-use crate::review::types::{PrComment, PrDetail, PrHead, PrSummary};
+use crate::review::types::{PrComment, PrDetail, PrSummary};
 
-use super::parse::{parse_files, parse_pr_list, parse_pr_view, parse_review_threads, str_field};
+use super::parse::{parse_files, parse_pr_list, parse_pr_view, parse_review_threads};
 use super::run::{gh_graphql, redact_gh_error, run_gh, Gh, GqlVar, READ_TIMEOUT};
 
 /// How many open PRs the picker lists.
@@ -143,28 +143,6 @@ pub(crate) fn merge_paginated_arrays(stdout: &str) -> Value {
         }
     }
     Value::Array(merged)
-}
-
-/// The PR's head and `updatedAt` as GitHub has them now.
-pub(crate) fn pr_head(gh: &Gh<'_>, number: i64) -> Result<PrHead, String> {
-    let number_str = number.to_string();
-    let output = run_gh(
-        gh,
-        &["pr", "view", &number_str, "--json", "headRefOid,updatedAt"],
-        READ_TIMEOUT,
-    )?;
-    if !output.ok {
-        return Err(redact_gh_error(
-            "Could not refresh the pull request",
-            &output,
-        ));
-    }
-    let json: Value = serde_json::from_str(&output.stdout)
-        .map_err(|_| "Could not parse the pull request".to_string())?;
-    Ok(PrHead {
-        head_sha: str_field(&json, "headRefOid"),
-        updated_at: str_field(&json, "updatedAt"),
-    })
 }
 
 #[cfg(test)]

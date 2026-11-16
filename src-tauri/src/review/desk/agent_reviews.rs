@@ -307,11 +307,6 @@ impl ReviewDesk {
         Ok(queued)
     }
 
-    /// Drop a queued run, or forget a finished one with its Findings.
-    pub(crate) async fn remove_agent_review(&self, id: String) -> Result<(), String> {
-        storage::delete_agent_review(&self.database, &id).await
-    }
-
     /// PR `number`'s Findings from every run.
     pub(crate) async fn findings(&self, number: i64) -> Result<Vec<Finding>, String> {
         pr_number(number)?;

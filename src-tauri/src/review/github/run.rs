@@ -11,7 +11,6 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::account::GhToken;
-use crate::review::types::ProviderStatus;
 use crate::util::host::Host;
 use crate::util::process::{self, CommandOutput, Run, RunError};
 
@@ -224,31 +223,6 @@ pub(crate) fn redact_gh_error(fallback: &str, output: &CommandOutput) -> String 
         "That pull request could not be found".to_string()
     } else {
         fallback.to_string()
-    }
-}
-
-/// Probe whether `gh` is installed and logged in.
-pub(crate) fn provider_status(gh: &Gh<'_>) -> ProviderStatus {
-    let version = run_gh(gh, &["--version"], Duration::from_secs(5));
-    let installed = matches!(version, Ok(ref output) if output.ok);
-    if !installed {
-        return ProviderStatus {
-            installed: false,
-            authenticated: false,
-            message: Some("Install the GitHub CLI (gh) to review pull requests".to_string()),
-        };
-    }
-    match run_gh(gh, &["auth", "status"], Duration::from_secs(10)) {
-        Ok(output) if output.ok => ProviderStatus {
-            installed: true,
-            authenticated: true,
-            message: None,
-        },
-        _ => ProviderStatus {
-            installed: true,
-            authenticated: false,
-            message: Some("Sign in with `gh auth login` to review pull requests".to_string()),
-        },
     }
 }
 

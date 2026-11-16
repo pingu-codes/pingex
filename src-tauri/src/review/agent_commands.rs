@@ -136,19 +136,6 @@ pub(crate) async fn review_rerun_on_new_commits(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn review_remove_agent_review(
-    repo_dir: String,
-    id: String,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    desk(&window, &state, repo_dir)
-        .remove_agent_review(id)
-        .await
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn review_findings(
     repo_dir: String,
     number: i64,

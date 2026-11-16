@@ -158,11 +158,6 @@ export const agentReviewCommands = {
     return enqueue(repoDir, request, head !== previous.headSha ? previous.headSha : null);
   },
   reviewRerunOnNewCommits: () => [],
-  reviewRemoveAgentReview(_repoDir, id) {
-    desk().agentReviews = desk().agentReviews.filter((entry) => entry.id !== id);
-    desk().findings = desk().findings.filter((finding) => finding.agentReviewId !== id);
-    return null;
-  },
   reviewFindings: (repoDir, number) => {
     const slug = slugOf(repoDir);
     const runs = new Set(

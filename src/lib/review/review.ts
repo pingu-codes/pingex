@@ -1,5 +1,4 @@
-import type { ChecksSummary, DiffHunk, FileUpdateChange, PrComment, PrFile, PrFreshness, PrReview } from "$lib/types";
-import { shortSha } from "$lib/utils/format";
+import type { ChecksSummary, DiffHunk, FileUpdateChange, PrComment, PrFile, PrReview } from "$lib/types";
 
 /**
  * Map a changed PR file to the `FileUpdateChange` shape `DiffBlock` renders.
@@ -20,14 +19,6 @@ export function fileChange(file: PrFile): FileUpdateChange {
     kind: { type, movePath: file.oldPath ?? null },
     diff: file.patch,
   };
-}
-
-/** A compact per-file change stat like "+5 −2". */
-export function changeStat(file: PrFile): string {
-  const parts: string[] = [];
-  if (file.additions > 0) parts.push(`+${file.additions}`);
-  if (file.deletions > 0) parts.push(`−${file.deletions}`);
-  return parts.length > 0 ? parts.join(" ") : "no change";
 }
 
 /** A stable anchor for one line of a diff, keyed by side and line number. */
@@ -195,33 +186,4 @@ export function checksLabel(checks: ChecksSummary | null): string | null {
 /** Whether the checks rollup should read as a failure. */
 export function checksFailing(checks: ChecksSummary | null): boolean {
   return !!checks && checks.failing > 0;
-}
-
-/**
- * The stale-data banner text, or null when the open PR still matches the remote.
- * Drift in either the head SHA or the updated timestamp counts as stale.
- */
-export function staleBanner(freshness: PrFreshness | null): string | null {
-  if (!freshness?.stale) return null;
-  const head = freshness.remoteHead ? shortSha(freshness.remoteHead) : "unknown";
-  return `This pull request changed on the remote (now at ${head}). Refresh to see the latest.`;
-}
-
-/**
- * Build the prompt handed to Codex when asking for a review, embedding the PR
- * title, branches, and per-file diffs so the agent has the full context.
- */
-export function reviewPrompt(title: string, baseRef: string, headRef: string, files: PrFile[]): string {
-  const header = [
-    `Please review this pull request and point out bugs, risks, and improvements.`,
-    ``,
-    `Title: ${title}`,
-    `Branch: ${headRef} → ${baseRef}`,
-    `Changed files: ${files.length}`,
-    ``,
-  ];
-  const diffs = files
-    .filter((file) => !file.patchTruncated && file.patch)
-    .map((file) => `--- ${file.path} (${changeStat(file)}) ---\n${file.patch}`);
-  return [...header, ...diffs].join("\n");
 }

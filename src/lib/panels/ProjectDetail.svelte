@@ -66,6 +66,7 @@
     onManageWorkspace?: (project: Project) => void;
     onOpenInApp?: (path: string) => void;
     onRevealInFinder?: (path: string) => void;
+    /** Opens the repository's Pull requests inbox. */
     onReview?: () => void;
     onRenameProject?: (path: string) => void;
     /** Open another project's details, e.g. a linked worktree's parent. */
@@ -380,7 +381,7 @@
                 Worktrees
               </button>
               {#if onReview}
-                <button type="button" onclick={onReview} class="btn btn-sm preset-tonal">Review</button>
+                <button type="button" onclick={onReview} class="btn btn-sm preset-tonal">Pull requests</button>
               {/if}
             </div>
           </section>

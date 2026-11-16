@@ -15,6 +15,7 @@ import type {
   AgentReview,
   CommentRef,
   CommitLine,
+  DiffAnchor,
   FeedEntry,
   FileBlob,
   Finding,
@@ -27,7 +28,6 @@ import type {
   InboxPr,
   KnownClone,
   NeedsMe,
-  PendingComment,
   PendingReview,
   PrCheckout,
   PrComment,
@@ -37,7 +37,6 @@ import type {
   Repository,
   RepositorySettings,
   RestackProgress,
-  ReviewDraft,
   ReviewRequests,
   ReviewRule,
   StackListing,
@@ -147,7 +146,6 @@ export type DeskState = {
   /** By `<slug>#<number>`, as the profile database keeps them. */
   pendingReviews: Map<string, PendingReview>;
   viewedMarks: Map<string, Map<string, string>>;
-  drafts: Map<string, ReviewDraft>;
   agentReviews: AgentReview[];
   findings: Finding[];
   /** By slug. */
@@ -256,7 +254,6 @@ function build(seed: DeskSeed): DeskState {
     links: new Map((seed.links ?? []).map((link) => [link.threadId, link])),
     pendingReviews: new Map(),
     viewedMarks: new Map(),
-    drafts: new Map(),
     agentReviews: seed.agentReviews ?? [],
     findings: seed.findings ?? [],
     rules: new Map(),
@@ -462,8 +459,6 @@ function withActivity(data: RepoData): Inbox {
 const prKey = (repoDir: string, number: number) => `${deskRepo(repoDir)?.slug}#${number}`;
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 const STATES: Record<string, string> = {
-  APPROVE: "APPROVED",
-  REQUEST_CHANGES: "CHANGES_REQUESTED",
   approve: "APPROVED",
   requestChanges: "CHANGES_REQUESTED",
 };
@@ -495,6 +490,9 @@ function recountThreads(repoDir: string, number: number) {
   ).size;
 }
 
+/** An inline comment a review posts. */
+type PostedComment = DiffAnchor & { body: string };
+
 /** Post one review on PR `number`, as GitHub records it: the review, its new
  *  inline comments as threads of their own, and its replies in their threads. */
 function postReview(
@@ -503,7 +501,7 @@ function postReview(
   review: {
     event: string;
     body: string;
-    comments: PendingComment[];
+    comments: PostedComment[];
     replies?: { commentId: number; body: string }[];
   },
 ) {
@@ -553,7 +551,7 @@ function replyIn(detail: PrDetail, commentId: number, body: string, reviewId: st
 
 /** Each pending entry as the comment it posts. */
 function submission(review: PendingReview) {
-  const comments: PendingComment[] = [];
+  const comments: PostedComment[] = [];
   const replies: { commentId: number; body: string }[] = [];
   for (const entry of review.entries) {
     if (entry.kind === "reply") {
@@ -618,10 +616,6 @@ export const deskCommands = {
     state.pendingReviews.delete(key);
     return null;
   },
-  reviewSubmit(repoDir, number, event, body, _commitId, comments) {
-    postReview(repoDir, number, { event, body, comments });
-    return null;
-  },
   reviewReply(repoDir, number, commentId, body) {
     replyIn(liveDetail(repoDir, number), commentId, body, null);
     return null;
@@ -660,19 +654,6 @@ export const deskCommands = {
       else marks.delete(file.path);
     }
     state.viewedMarks.set(key, marks);
-    return null;
-  },
-  reviewSaveDraft(provider, repo, prNumber, headSha, payload) {
-    state.drafts.set(`${provider}:${repo}:${prNumber}`, {
-      headSha,
-      payload,
-      updatedAt: Math.floor(Date.now() / 1000),
-    });
-    return null;
-  },
-  reviewLoadDraft: (provider, repo, prNumber) => state.drafts.get(`${provider}:${repo}:${prNumber}`) ?? null,
-  reviewDeleteDraft(provider, repo, prNumber) {
-    state.drafts.delete(`${provider}:${repo}:${prNumber}`);
     return null;
   },
 } satisfies Partial<DeskCommands>;

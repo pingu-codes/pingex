@@ -54,7 +54,6 @@ import {
   previewModels,
   previewPrDetail,
   previewPromptPartsText,
-  previewProviderStatus,
   previewQueue,
   previewQuickShortcut,
   previewRateLimits,
@@ -721,13 +720,6 @@ export const previewCommands: PreviewCommands = {
   remotePairingStatus: () => ({ claimed: false }),
 
   // --- Pull-request review: the preview desk ---
-  reviewProviderStatus: () => ({ ...previewProviderStatus }),
-  reviewCheckFresh: (_repoDir, _number, knownHead, knownUpdatedAt) => ({
-    stale: false,
-    remoteHead: knownHead,
-    remoteUpdatedAt: knownUpdatedAt,
-  }),
-  reviewLocalDiff: () => structuredClone(previewPrDetail.files),
   reviewDiff: () => ({ files: structuredClone(previewPrDetail.files), truncated: false }),
   reviewFile: () => ({ text: "export const VERSION = 1;\n", size: 26, truncated: false }),
   reviewChangesSince: (_repoDir, _number, _baseSha, headSha) => ({
@@ -739,14 +731,12 @@ export const previewCommands: PreviewCommands = {
     truncated: false,
   }),
   reviewMarkSeen: () => null,
-  reviewForgetPr: () => null,
   reviewMerge: () => null,
   reviewClose: () => null,
   reviewRetarget: () => null,
   reviewMarkReady: () => null,
   reviewCheckLogs: () => [],
   reviewRerunFailedChecks: () => null,
-  reviewCreatePr: () => nextPreviewId(),
   ...deskCommands,
   ...repositoryCommands,
   ...checkoutCommands,

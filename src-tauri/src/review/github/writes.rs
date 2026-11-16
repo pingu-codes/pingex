@@ -432,25 +432,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_event_never_escalates_to_an_approval() {
-        assert_eq!(ReviewVerdict::from_event("approve"), ReviewVerdict::Approve);
-        assert_eq!(ReviewVerdict::from_event("APPROVE"), ReviewVerdict::Approve);
-        assert_eq!(
-            ReviewVerdict::from_event("request-changes"),
-            ReviewVerdict::RequestChanges
-        );
-        assert_eq!(
-            ReviewVerdict::from_event("REQUEST_CHANGES"),
-            ReviewVerdict::RequestChanges
-        );
-        assert_eq!(ReviewVerdict::from_event("comment"), ReviewVerdict::Comment);
-        assert_eq!(
-            ReviewVerdict::from_event("merge-it-please"),
-            ReviewVerdict::Comment
-        );
-    }
-
-    #[test]
     fn inline_and_conversation_comments_live_at_different_endpoints() {
         assert_eq!(
             edit_comment_args("o/r", CommentRef::Review(5), "@file")[3],

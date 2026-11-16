@@ -5,19 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Availability and auth state of the active review provider.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderStatus {
-    /// The `gh` executable is on PATH.
-    pub(crate) installed: bool,
-    /// `gh auth status` reports a logged-in account.
-    pub(crate) authenticated: bool,
-    /// An actionable message when the provider is not ready.
-    pub(crate) message: Option<String>,
-}
-
-/// A single open pull request in the PR picker.
+/// A single open pull request, as Move to PR lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PrSummary {
@@ -176,15 +164,6 @@ pub(crate) struct PrDetail {
     pub(crate) checks: Option<ChecksSummary>,
     /// True when the changed-file list was capped at `MAX_FILES`.
     pub(crate) files_truncated: bool,
-}
-
-/// Result of comparing a locally-open PR against the current remote.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PrFreshness {
-    pub(crate) stale: bool,
-    pub(crate) remote_head: String,
-    pub(crate) remote_updated_at: String,
 }
 
 /// One pending inline comment to attach to a submitted review.
@@ -519,13 +498,6 @@ pub(crate) struct InboxRead {
     pub(crate) complete: bool,
 }
 
-/// A PR's head as the provider has it now, for the stale-head check.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PrHead {
-    pub(crate) head_sha: String,
-    pub(crate) updated_at: String,
-}
-
 /// The verdict a submitted review carries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -534,18 +506,6 @@ pub(crate) enum ReviewVerdict {
     Comment,
     Approve,
     RequestChanges,
-}
-
-impl ReviewVerdict {
-    /// The UI's event name. Anything unrecognised is a plain comment, the
-    /// only verdict that cannot approve or block by accident.
-    pub(crate) fn from_event(event: &str) -> Self {
-        match event {
-            "approve" | "APPROVE" => Self::Approve,
-            "request-changes" | "REQUEST_CHANGES" | "requestChanges" => Self::RequestChanges,
-            _ => Self::Comment,
-        }
-    }
 }
 
 /// One review, posted to the provider in one call.

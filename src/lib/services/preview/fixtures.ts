@@ -22,7 +22,6 @@ import type {
   PreviewProblem,
   ProjectSource,
   PromptPart,
-  ProviderStatus,
   PrSummary,
   QueuedSubmission,
   RemoteConnection,
@@ -1025,12 +1024,6 @@ export const previewBranches: GitBranch[] = [
 
 // --- Pull-request review preview data ---
 
-export const previewProviderStatus: ProviderStatus = {
-  installed: true,
-  authenticated: true,
-  message: null,
-};
-
 export const previewPrs: PrSummary[] = [
   {
     number: 128,
@@ -1060,8 +1053,8 @@ export const previewPrs: PrSummary[] = [
   },
 ];
 
-/** The inbox the review desk shows in the browser preview: the PR picker's
- *  PRs, with review, check and thread state. */
+/** The inbox the review desk shows in the browser preview: the sample PRs,
+ *  with review, check and thread state. */
 export const previewInbox: Inbox = {
   repo: "ciaran/codex-custom",
   viewer: "ciaran",

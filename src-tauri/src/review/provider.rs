@@ -19,8 +19,7 @@
 
 use super::types::{
     CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxRead, MergeRequest, NewPr, PrDetail,
-    PrHead, PrSummary, ProviderStatus, RepositoryAccount, ReviewRequests, ReviewSubmission,
-    StackListing,
+    PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
 };
 
 /// The stack a worktree holds, for the provider's local stack tool to track.
@@ -37,8 +36,6 @@ pub(crate) struct LocalStack<'a> {
 pub(crate) trait GitHubProvider: Send + Sync {
     // --- Account and repository ---
 
-    /// Whether the provider is installed and signed in.
-    fn status(&self) -> ProviderStatus;
     /// The repository this provider serves, as `owner/name`.
     fn repo(&self) -> Result<String, String>;
     /// Repositories the signed-in account owns or belongs to, most recently
@@ -59,15 +56,13 @@ pub(crate) trait GitHubProvider: Send + Sync {
 
     // --- Reads ---
 
-    /// Open PRs for the older single-PR picker.
+    /// Open PRs, for moving a thread onto one.
     fn list_open_prs(&self) -> Result<Vec<PrSummary>, String>;
     /// Every open PR with its inbox facts (review requests, review decision,
     /// checks, unresolved threads, base and head), in one batched read.
     fn inbox(&self) -> Result<InboxRead, String>;
     /// One PR's detail: body, commits, files, conversation and threads.
     fn pr_detail(&self, number: i64) -> Result<PrDetail, String>;
-    /// One PR's current head, cheaply, for the stale-head check.
-    fn pr_head(&self, number: i64) -> Result<PrHead, String>;
     /// The repository's native stacks, or `supported: false`.
     fn stacks(&self) -> Result<StackListing, String>;
     /// The logs of the PR's failing checks at its head.

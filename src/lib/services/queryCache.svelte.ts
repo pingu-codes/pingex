@@ -29,10 +29,8 @@ type Commands = typeof commands;
  *    focus and when an agent turn finishes.
  *  - `github`: GitHub (and the clone's view of it); stale after a `github`
  *    or `account` change on the same repository.
- *  - `provider`: whether `gh` is installed and signed in; stale after an
- *    `account` change.
  *  - `sha`: keyed by commit SHAs, so it never changes; only time evicts it. */
-export type ReadKind = "local" | "github" | "provider" | "sha";
+export type ReadKind = "local" | "github" | "sha";
 
 type Policy = {
   /** Served without re-reading while younger than this. */
@@ -74,7 +72,6 @@ export const READS = {
   reviewStackOverview: LOCAL,
   reviewRestackPlan: GITHUB,
   reviewPrsBehind: GITHUB,
-  reviewProviderStatus: { fresh: 5 * MINUTE, expire: 60 * MINUTE, kind: "provider", repoArg: 0 },
   reviewDiff: BY_SHA,
   // The Changes page. Its overview is keyed by thread id; a running agent's
   // edits, a finished turn and window focus all mark it stale.
@@ -369,6 +366,6 @@ if (import.meta.env.MODE === "test") {
 onEffect(({ changes, stale, repo }) => {
   if (changes.has("git")) invalidate({ kinds: ["local"] });
   if (changes.has("github") && repo !== undefined) invalidate({ kinds: ["github"], repo });
-  if (changes.has("account")) invalidate({ kinds: ["github", "provider"], ...(repo === undefined ? {} : { repo }) });
+  if (changes.has("account")) invalidate({ kinds: ["github"], ...(repo === undefined ? {} : { repo }) });
   if (stale.length > 0) invalidate({ names: stale, ...(repo === undefined ? {} : { repo }) });
 });

@@ -50,7 +50,6 @@
     initialPr = null,
     onBack,
     backLabel = "Pull requests",
-    onAskCodex,
     restackOnOpen = false,
   }: {
     repoDir: string;
@@ -61,7 +60,6 @@
     onBack: () => void;
     /** Names where `onBack` leads. */
     backLabel?: string;
-    onAskCodex: (cwd: string, prompt: string) => void;
     /** Start a restack once the stack has loaded (the inbox's Restack). */
     restackOnOpen?: boolean;
   } = $props();
@@ -587,7 +585,7 @@
       >
         {#if selected !== null}
           {#key selected}
-            <ReviewView {repoDir} {repoName} initialPr={selected} onOpenPr={openPr} {onAskCodex} />
+            <ReviewView {repoDir} initialPr={selected} onOpenPr={openPr} />
           {/key}
         {:else}
           <div class="p-6"><div class="empty-state">Pick a git branch to see its PR.</div></div>

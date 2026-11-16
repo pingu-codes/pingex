@@ -159,11 +159,17 @@ describe("a seeded preview desk", () => {
     await expect(commands.reviewSubmitPendingReview(DIR, 7)).rejects.toThrow(/no pending review/);
   });
 
-  it("posts a review submitted at once, with its inline comments as new threads", async () => {
+  it("posts an approval's inline comments as new threads", async () => {
     seed();
-    await commands.reviewSubmit(DIR, 7, "APPROVE", "Ship it", pr.headSha, [
-      { path: "src/a.ts", line: 9, body: "Nit: a name" },
-    ]);
+    await commands.reviewSavePendingReview(DIR, 7, {
+      headSha: pr.headSha,
+      summary: "Ship it",
+      verdict: "approve",
+      entries: [
+        { kind: "comment", id: "c1", anchor: { path: "src/a.ts", line: 9, side: "RIGHT" }, body: "Nit: a name" },
+      ],
+    });
+    await commands.reviewSubmitPendingReview(DIR, 7);
     const detail = await commands.reviewPrDetail(DIR, 7);
     expect(detail.reviews.at(-1)).toMatchObject({ state: "APPROVED", body: "Ship it" });
     const comment = detail.comments.at(-1);

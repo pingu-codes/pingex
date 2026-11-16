@@ -58,6 +58,7 @@
     onOpenInApp: (path: string) => void;
     onRevealInFinder: (path: string) => void;
     onNewThread: (cwd: string) => void;
+    /** Opens the repository's Pull requests inbox. */
     onReview?: () => void;
     onRenameProject?: (path: string) => void;
   } = $props();
@@ -185,7 +186,7 @@
       {#if onReview}
         <button onclick={onReview} class="btn btn-sm preset-tonal">
           <GitPullRequest size={14} />
-          Review
+          Pull requests
         </button>
       {/if}
       <button onclick={newWorktree} class="btn btn-sm preset-filled-primary-500">

@@ -293,15 +293,6 @@ describe("navigation", () => {
       expect(view.threadId).toBe("thread-1");
     });
 
-    it("returns to the project a list of PRs was opened from", () => {
-      openProjectDetail(api);
-      openReview(api);
-      expect(backLabel()).toBe("API");
-
-      goBack();
-      expect(view.detailPath).toBe("/projects/api");
-    });
-
     it("opens a PR in a stack on the Stack page, on that PR", () => {
       withStack();
       openPullRequests("/projects/api");

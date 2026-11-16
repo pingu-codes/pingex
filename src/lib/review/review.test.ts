@@ -2,17 +2,14 @@
 import { describe, expect, it } from "vitest";
 import {
   addableLines,
-  changeStat,
   checksFailing,
   checksLabel,
   commentThreads,
   conversationTimeline,
   fileChange,
-  reviewPrompt,
-  staleBanner,
 } from "$lib/review/review";
 import { NO_ANCHOR } from "$lib/services/preview/factories";
-import type { PrComment, PrFile, PrFreshness, PrReview } from "$lib/types";
+import type { PrComment, PrFile, PrReview } from "$lib/types";
 
 function file(overrides: Partial<PrFile> = {}): PrFile {
   return {
@@ -73,12 +70,6 @@ describe("review helpers", () => {
       type: "move",
       movePath: "old.ts",
     });
-  });
-
-  it("summarises change stats", () => {
-    expect(changeStat(file({ additions: 5, deletions: 2 }))).toBe("+5 −2");
-    expect(changeStat(file({ additions: 3, deletions: 0 }))).toBe("+3");
-    expect(changeStat(file({ additions: 0, deletions: 0 }))).toBe("no change");
   });
 
   it("lists addable lines with correct side and anchors", () => {
@@ -162,23 +153,5 @@ describe("review helpers", () => {
     expect(checksLabel({ total: 4, passing: 3, failing: 0, pending: 1 })).toBe("3 passing · 1 pending");
     expect(checksFailing({ total: 2, passing: 1, failing: 1, pending: 0 })).toBe(true);
     expect(checksFailing({ total: 2, passing: 2, failing: 0, pending: 0 })).toBe(false);
-  });
-
-  it("shows the stale banner only on drift", () => {
-    expect(staleBanner(null)).toBeNull();
-    const fresh: PrFreshness = { stale: false, remoteHead: "abc", remoteUpdatedAt: "t" };
-    expect(staleBanner(fresh)).toBeNull();
-    const stale: PrFreshness = { stale: true, remoteHead: "deadbeefcafe", remoteUpdatedAt: "t2" };
-    expect(staleBanner(stale)).toMatch(/changed on the remote/);
-    expect(staleBanner(stale)).toContain("deadbee");
-  });
-
-  it("builds a Codex review prompt embedding the diffs", () => {
-    const prompt = reviewPrompt("Fix loader", "main", "fix", [file(), file({ patchTruncated: true, patch: "" })]);
-    expect(prompt).toContain("Fix loader");
-    expect(prompt).toContain("fix → main");
-    expect(prompt).toContain("src/a.ts");
-    // Truncated patches are omitted from the prompt.
-    expect(prompt.match(/src\/a\.ts/g)?.length).toBe(1);
   });
 });

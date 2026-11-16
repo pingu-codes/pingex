@@ -148,7 +148,6 @@ export function backLabel(): string {
   if (previous.pullRequests) return "Pull requests";
   if (previous.stackRepo) return "Stack";
   if (previous.reviewPr !== null) return `#${previous.reviewPr}`;
-  if (previous.reviewPath) return "Review";
   if (previous.changes) return "Changes";
   if (previous.threadId || previous.draftCwd) return "Thread";
   if (previous.detailPath) return projectByPath(previous.detailPath)?.name ?? "Project";
@@ -251,10 +250,10 @@ export function openGit(project: Project): void {
   openProjectDetail(project, "git");
 }
 
-/** The review view, on a PR or on its picker. A PR in a stack opens on the Stack
- *  page, which shows the stack beside it. */
-export function openReview(project: Project, prNumber: number | null = null, move: PrMove = "visit"): void {
-  const stack = prNumber === null ? null : stackHolding(project.path, prNumber);
+/** A PR's review page. A PR in a stack opens on the Stack page, which shows the
+ *  stack beside it. */
+export function openReview(project: Project, prNumber: number, move: PrMove = "visit"): void {
+  const stack = stackHolding(project.path, prNumber);
   if (stack) lastInboxPath = project.path;
   const patch: Partial<View> = stack
     ? { projectPath: view.projectPath, stackRepo: project.path, stackNumber: stack.number, stackPr: prNumber }

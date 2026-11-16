@@ -19,7 +19,7 @@ record design decisions.
 
 ## In progress
 
-- [Review desk](17-review-desk.md): read layer done; writes and UI next
+- [Review desk](17-review-desk.md): inbox, Stack page, review page, agent reviews and stack writes built; polish in progress
 - [Changes page](18-changes-page.md): a thread's changes by repository, stack PR and branch
 
 ## Deferred

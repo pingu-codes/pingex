@@ -9,12 +9,16 @@ desk**, **Inbox**, **Seen head**, **Stack**, **PR worktree**) is in
 
 ## Status
 
-- **Read layer (done):** the inbox, stacks, PR refs, diffs and files by SHA,
+- **Read layer:** the inbox, stacks, PR refs, diffs and files by SHA,
   "changes since", and the Seen head.
-- **Writes (next):** restack, push
-  stack.
-- **Desk UI:** the Pull requests inbox (`src/lib/inbox/`) is in. The Stack
-  page, the review page and agent reviews are next.
+- **Writes:** restack, push stack, and the stack edits (reorder, fold into
+  parent, remove, split, rename, add a git branch, delete merged git
+  branches). Check out and Push to PR. The pending review and its submit,
+  replies, resolve, and editing or deleting a comment. Merge, close,
+  retarget, mark ready, and re-run failed checks.
+- **Desk UI:** the Pull requests inbox (`src/lib/inbox/`), the Stack page
+  (`src/lib/stack/`), and the review page with agent reviews
+  (`src/lib/review/`).
 
 ## Screens (canvas boards)
 
@@ -124,12 +128,12 @@ The composer shows a pill for it on a draft, on by default (`ComposerPrefs.workt
 | `review_file(repoDir, sha, path)` | One file at one commit. |
 | `review_changes_since(repoDir, number, baseSha, headSha)` | What changed since the Seen head, with a range diff after a rewrite. |
 | `review_prs_behind(repoDir, prs)` | How far each PR is behind its base: the commits on GitHub's base tip (`baseRefOid`, from the last sync) that GitHub's head lacks, fetching either if missing. A PR in a stack is based on the PR below, so this also catches one that no longer sits on that PR's head. `None` when the commits can't be fetched. The inbox asks only for the viewer's PRs; the review page and the Stack page ask for the PRs they show. |
-| `review_mark_seen(repoDir, number, sha)` / `review_forget_pr` | Pins or drops the Seen head, or drops all of a closed PR's refs. |
+| `review_mark_seen(repoDir, number, sha)` | Pins the Seen head. `review_prune_closed` drops a closed PR's refs after each inbox sync. |
 | `review_mark_activity_seen(repoDir, numbers)` / `review_mute_pr(repoDir, number, headSha)` | Clears PRs' "since you last looked" entries, or leaves a PR out of Needs me until new commits. |
 
 The writes that need nothing checked out are commands too: `review_merge`,
 `review_close`, `review_retarget`, `review_mark_ready`, `review_check_logs`,
-`review_rerun_failed_checks`, `review_create_pr`, `review_edit_comment` and
+`review_rerun_failed_checks`, `review_edit_comment` and
 `review_delete_comment`. `review_my_repositories` and
 `review_repositories_requesting_review` answer for the Global account.
 
@@ -166,7 +170,7 @@ proxy announces every settled git and review command
 ### Query cache
 
 A PR's detail, a stack's overview and restack preview, "behind the base",
-the PR list and provider status are kept in the frontend query cache
+and the PR list are kept in the frontend query cache
 (`services/queryCache.svelte.ts`). Opening a page again shows the last
 answer at once and re-reads it in the background. Each read has a policy in
 `READS`:
@@ -175,7 +179,6 @@ answer at once and re-reads it in the background. Each read has a policy in
 |---|---|---|
 | GitHub reads (`reviewPrDetail`, `reviewStackOverview`, …) | 30 s | 10 min |
 | Local git reads (`gitStatus`, `gitChangesSummary`, …) | 2 s | 10 min |
-| `reviewProviderStatus` | 5 min | 1 h |
 | SHA-keyed reads (`reviewDiff`, `reviewFile`, `reviewChangesSince`) | 30 min | 30 min |
 
 A read can also go stale before its time is up:

@@ -22,7 +22,6 @@ import {
   clearThread,
   goHome,
   newThread,
-  newThreadInDir,
   openProjectDetail,
   openThreadInCwd,
   setView,
@@ -76,17 +75,6 @@ export function openSubagent(agent: SubagentDetail): void {
   // Subagent threads are kept out of the sidebar's project listings, and
   // `openThreadById` silently does nothing for a thread it cannot find there.
   openThreadInCwd(agent.id, agent.cwd);
-}
-
-/** "Ask Codex to review": open a draft thread in the repo cwd with the review
- *  prompt pre-filled in the composer (via the per-project draft). */
-export async function askCodexReview(cwd: string, prompt: string): Promise<void> {
-  try {
-    await commands.saveDraft(cwd, JSON.stringify([{ type: "text", text: prompt }]));
-  } catch {
-    // A failed draft save just leaves the composer empty; still open the thread.
-  }
-  newThreadInDir(cwd);
 }
 
 export function slashCommand(command: SlashCommandId, threadId: string | null): void {

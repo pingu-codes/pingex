@@ -193,22 +193,6 @@ pub(crate) async fn finish_agent_review(
     .await
 }
 
-pub(crate) async fn delete_agent_review(database: &Database, id: &str) -> Result<(), String> {
-    let connection = db::conn(database)?;
-    db::exec(
-        &connection,
-        "DELETE FROM review_findings WHERE agent_review_id = ?",
-        params![id],
-    )
-    .await?;
-    db::exec(
-        &connection,
-        "DELETE FROM review_agent_reviews WHERE id = ?",
-        params![id],
-    )
-    .await
-}
-
 // --- Findings ----------------------------------------------------------------
 
 fn finding_row(row: &Row) -> Result<Finding, String> {

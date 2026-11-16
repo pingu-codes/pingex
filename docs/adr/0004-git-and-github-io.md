@@ -79,14 +79,15 @@ call. We decided four things.
      chains, but it guesses, and it cannot tell a stack from two unrelated
      PRs that happen to share a branch.
 
-## Writes (next slice)
+## Writes
 
 Every history-changing operation follows the same transaction, under the
 common-dir lock: snapshot → act → verify → restore.
 
 1. **Snapshot.** Record the SHA of every ref the operation can move.
 2. **Act.** Run the operation:
-   - A restack is `git rebase --update-refs` in the stack's worktree.
+   - A restack runs `git rebase --onto <new parent> <upstream> <branch>`
+     once per git branch, bottom first, in the stack's worktree.
    - Pushing a stack is `git push --atomic` with
      `--force-with-lease=<ref>:<snapshotted sha>` and `--force-if-includes`.
      It goes to the PR's head remote, never a hard-coded `origin`. Pushing
@@ -98,11 +99,14 @@ common-dir lock: snapshot → act → verify → restore.
    `update-ref --stdin` transaction.
 
 Several of these flags need a minimum git version, and WSL distributions
-often ship an older git, so the git version is probed once per Host and
-operations it lacks are refused with a message:
-- `diff --merge-base` needs git 2.30.
+often ship an older git:
+- `diff --merge-base` and `push --force-if-includes` need git 2.30.
 - `--path-format` needs 2.31.
-- `rebase --update-refs` needs 2.38.
+- `merge-tree --merge-base` needs 2.40; without it a restack plan cannot
+  predict conflicts.
+
+Apart from that, the git version is not probed, so an older git fails with its
+own error.
 
 ## Considered options
 

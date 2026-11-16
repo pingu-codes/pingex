@@ -1,6 +1,5 @@
 //! The review commands the frontend calls: thin wrappers over the review
 //! desk service (`desk::ReviewDesk`), built per call for the window's Home.
-//! The draft commands touch only the local database.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,11 +11,10 @@ use super::pending::PendingReview;
 use super::repository::{FolderFacts, KnownClone, Repository};
 use super::types::{
     ChangesSince, CheckLog, CommentRef, FetchedPr, FileBlob, GitHubAccount, GitHubRepo, Inbox,
-    MergeRequest, NewPr, PendingComment, PrDetail, PrFile, PrFileContents, PrFreshness, PrSummary,
-    ProviderStatus, RepositoryAccount, ReviewRequests, ReviewSubmission, ReviewVerdict, ShaDiff,
+    MergeRequest, PrDetail, PrFileContents, PrSummary, RepositoryAccount, ReviewRequests, ShaDiff,
     StackListing,
 };
-use crate::storage::{self, RepositorySettings, ReviewDraft};
+use crate::storage::RepositorySettings;
 use crate::util::host::Host;
 use crate::AppState;
 
@@ -42,16 +40,6 @@ fn account_desk(window: &crate::HomeWindow, state: &State<'_, AppState>) -> Revi
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn review_provider_status(
-    repo_dir: String,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<ProviderStatus, String> {
-    desk(&window, &state, repo_dir).provider_status().await
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn review_list_prs(
     repo_dir: String,
     window: crate::HomeWindow,
@@ -69,61 +57,6 @@ pub(crate) async fn review_pr_detail(
     state: State<'_, AppState>,
 ) -> Result<PrDetail, String> {
     desk(&window, &state, repo_dir).pr_detail(number).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_check_fresh(
-    repo_dir: String,
-    number: i64,
-    known_head: String,
-    known_updated_at: String,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<PrFreshness, String> {
-    desk(&window, &state, repo_dir)
-        .check_fresh(number, known_head, known_updated_at)
-        .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_local_diff(
-    repo_dir: String,
-    base: String,
-    head: Option<String>,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<Vec<PrFile>, String> {
-    desk(&window, &state, repo_dir).local_diff(base, head).await
-}
-
-/// Submit a review. `commit_id` is the head SHA the reviewer read; pass it so
-/// the review and its inline comments stay on that commit even if the author
-/// pushes before submit.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn review_submit(
-    repo_dir: String,
-    number: i64,
-    event: String,
-    body: String,
-    commit_id: Option<String>,
-    comments: Vec<PendingComment>,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let review = ReviewSubmission {
-        verdict: ReviewVerdict::from_event(&event),
-        body,
-        commit_id,
-        comments,
-        replies: Vec::new(),
-    };
-    desk(&window, &state, repo_dir)
-        .submit_review(number, review)
-        .await
 }
 
 #[tauri::command]
@@ -285,18 +218,6 @@ pub(crate) async fn review_mark_seen(
     desk(&window, &state, repo_dir).mark_seen(number, sha).await
 }
 
-/// Drop the refs kept for a closed PR.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_forget_pr(
-    repo_dir: String,
-    number: i64,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    desk(&window, &state, repo_dir).forget_pr(number).await
-}
-
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn review_edit_comment(
@@ -394,18 +315,6 @@ pub(crate) async fn review_rerun_failed_checks(
     desk(&window, &state, repo_dir)
         .rerun_failed_checks(number)
         .await
-}
-
-/// Open a PR from a pushed git branch; returns its number.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_create_pr(
-    repo_dir: String,
-    pr: NewPr,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<i64, String> {
-    desk(&window, &state, repo_dir).create_pr(pr).await
 }
 
 #[tauri::command]
@@ -510,55 +419,6 @@ pub(crate) async fn review_set_viewed(
     desk(&window, &state, repo_dir)
         .set_viewed(number, files, viewed)
         .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_save_draft(
-    provider: String,
-    repo: String,
-    pr_number: i64,
-    head_sha: String,
-    payload: String,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let ctx = state.ctx(&window);
-    storage::write_review_draft(
-        &ctx.database(),
-        &provider,
-        &repo,
-        pr_number,
-        &head_sha,
-        &payload,
-    )
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_load_draft(
-    provider: String,
-    repo: String,
-    pr_number: i64,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<Option<ReviewDraft>, String> {
-    let ctx = state.ctx(&window);
-    storage::read_review_draft(&ctx.database(), &provider, &repo, pr_number).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn review_delete_draft(
-    provider: String,
-    repo: String,
-    pr_number: i64,
-    window: crate::HomeWindow,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let ctx = state.ctx(&window);
-    storage::delete_review_draft(&ctx.database(), &provider, &repo, pr_number).await
 }
 
 // --- Repositories (Add repository, the sidebar's repository states) ---

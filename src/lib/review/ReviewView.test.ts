@@ -14,7 +14,6 @@ vi.mock("$lib/services/homeRouting", async (importOriginal) => {
       ...actual.commands,
       startTurn: vi.fn(async () => ({ id: "turn-1", items: [], status: "inProgress" })),
       reviewListPrs: vi.fn(actual.commands.reviewListPrs),
-      reviewProviderStatus: vi.fn(actual.commands.reviewProviderStatus),
     },
   };
 });
@@ -38,18 +37,16 @@ describe("ReviewView", () => {
     });
   beforeEach(() => seed(true));
 
-  it("opened onto a PR, does not read the PR list it never shows", async () => {
+  it("opened onto a PR, does not read the PR list", async () => {
     vi.mocked(commands.reviewListPrs).mockClear();
-    vi.mocked(commands.reviewProviderStatus).mockClear();
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onBack: vi.fn(), onAskCodex: vi.fn() });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
     expect(commands.reviewListPrs).not.toHaveBeenCalled();
-    expect(commands.reviewProviderStatus).not.toHaveBeenCalled();
   });
 
   it("shows a PR's review page", async () => {
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onBack: vi.fn(), onAskCodex: vi.fn() });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
     expect(screen.getByRole("region", { name: "src/lib/loader.ts" })).toBeInTheDocument();
@@ -58,8 +55,7 @@ describe("ReviewView", () => {
 
   it("asks an agent about selected lines in a thread filed under the PR", async () => {
     const user = userEvent.setup();
-    const onAskCodex = vi.fn();
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onBack: vi.fn(), onAskCodex });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
 
     const loader = within(await screen.findByRole("region", { name: "src/lib/loader.ts" }));
     await user.click(loader.getByRole("button", { name: "Select line 4" }));
@@ -68,7 +64,6 @@ describe("ReviewView", () => {
     );
 
     await waitFor(() => expect(commands.startTurn).toHaveBeenCalledOnce());
-    expect(onAskCodex).not.toHaveBeenCalled();
     const [threadId, input, options] = vi.mocked(commands.startTurn).mock.calls[0];
     const prompt = (input as { text: string }[])[0].text;
     expect(prompt).toContain("src/lib/loader.ts:4");
@@ -82,7 +77,7 @@ describe("ReviewView", () => {
   it("asks nothing of an agent, nor runs locally, until the PR is checked out", async () => {
     seed(false);
     const user = userEvent.setup();
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onBack: vi.fn(), onAskCodex: vi.fn() });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack: vi.fn() });
 
     const loader = within(await screen.findByRole("region", { name: "src/lib/loader.ts" }));
     await user.click(loader.getByRole("button", { name: "Select line 4" }));
@@ -95,23 +90,12 @@ describe("ReviewView", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Run locally" })).toBeEnabled());
   });
 
-  it("asks to go to a PR picked in the list", async () => {
-    const user = userEvent.setup();
-    const onOpenPr = vi.fn();
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", onBack: vi.fn(), onOpenPr, onAskCodex: vi.fn() });
-
-    await user.click(await screen.findByText(/Add pull-request review view/));
-    expect(onOpenPr).toHaveBeenCalledWith(128);
-  });
-
   it("names where its way back leads", async () => {
     render(ReviewView, {
       repoDir: "/repo",
-      repoName: "repo",
       initialPr: 128,
       onBack: vi.fn(),
       backLabel: "#99",
-      onAskCodex: vi.fn(),
     });
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
@@ -121,7 +105,7 @@ describe("ReviewView", () => {
   it("goes back from a PR it opened on to wherever it was opened from", async () => {
     const user = userEvent.setup();
     const onBack = vi.fn();
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onBack, onAskCodex: vi.fn() });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128, onBack });
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
     await user.click(screen.getByRole("button", { name: "Pull requests" }));
@@ -129,7 +113,7 @@ describe("ReviewView", () => {
   });
 
   it("shows no breadcrumb without a way back, as inside the Stack page", async () => {
-    render(ReviewView, { repoDir: "/repo", repoName: "repo", initialPr: 128, onAskCodex: vi.fn() });
+    render(ReviewView, { repoDir: "/repo", initialPr: 128 });
 
     await screen.findByRole("heading", { name: "Add pull-request review view" });
     expect(screen.queryByRole("button", { name: "Pull requests" })).toBeNull();

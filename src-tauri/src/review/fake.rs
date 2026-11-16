@@ -13,8 +13,7 @@ use super::github::describe_account;
 use super::provider::{GitHubProvider, LocalStack};
 use super::types::{
     CheckLog, CommentRef, GitHubAccount, GitHubRepo, InboxPr, InboxRead, MergeRequest, NewPr,
-    PrDetail, PrHead, PrSummary, ProviderStatus, RepositoryAccount, ReviewRequests,
-    ReviewSubmission, StackListing,
+    PrDetail, PrSummary, RepositoryAccount, ReviewRequests, ReviewSubmission, StackListing,
 };
 
 /// One write the fake received.
@@ -226,14 +225,6 @@ impl FakeGitHub {
 }
 
 impl GitHubProvider for FakeGitHub {
-    fn status(&self) -> ProviderStatus {
-        ProviderStatus {
-            installed: true,
-            authenticated: true,
-            message: None,
-        }
-    }
-
     fn repo(&self) -> Result<String, String> {
         Ok(self.slug.clone())
     }
@@ -304,18 +295,6 @@ impl GitHubProvider for FakeGitHub {
             .details
             .get(&number)
             .cloned()
-            .ok_or_else(|| "That pull request could not be found".to_string())
-    }
-
-    fn pr_head(&self, number: i64) -> Result<PrHead, String> {
-        self.state()
-            .prs
-            .iter()
-            .find(|pr| pr.number == number)
-            .map(|pr| PrHead {
-                head_sha: pr.head_sha.clone(),
-                updated_at: pr.updated_at.clone(),
-            })
             .ok_or_else(|| "That pull request could not be found".to_string())
     }
 

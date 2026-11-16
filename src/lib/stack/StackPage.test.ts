@@ -21,7 +21,6 @@ function setup(props: { initialPr?: number } = {}) {
     repoName: "codex-custom",
     stackNumber: 7,
     onBack: vi.fn(),
-    onAskCodex: vi.fn(),
     ...props,
   });
   return userEvent.setup();
