@@ -379,8 +379,11 @@ describe("ReviewPage", () => {
 
     it("Enter in the bar moves, and with ⌘ it does not submit the review", async () => {
       const user = userEvent.setup();
-      renderPage();
+      const pending = new PendingReviewStore(repoDir, THREADED_PR);
+      renderPage({ pending });
       await opened();
+      // Something to post: an empty review is never submitted.
+      pending.setSummary("Looks right");
 
       await search(user, "readFileSync");
       await screen.findByText(/^1 of \d+$/);

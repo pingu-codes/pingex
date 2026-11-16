@@ -146,6 +146,13 @@ button {
   @apply bg-primary-500/22;
 }
 
+/* A card set inside a diff under a line (thread, composer, Finding),
+   aligned with the code column: past the two line numbers and the marker
+   (44 + 44 + 16px). */
+@utility diff-inset {
+  @apply my-2 mr-3 ml-[104px];
+}
+
 /* A changed file's header row on the review page. */
 @utility file-head {
   @apply flex flex-wrap items-center gap-2 bg-surface-100-900 py-1.5 pr-2 pl-1;
@@ -192,7 +199,7 @@ button {
    column; `finding-head` is its tinted title row ("Agent finding · draft,
    only you can see this", severity). */
 @utility finding-card {
-  @apply my-2 mr-3 ml-[104px] overflow-hidden rounded-container border border-surface-200-800 bg-surface-50-950 text-xs;
+  @apply diff-inset overflow-hidden rounded-container border border-surface-200-800 bg-surface-50-950 text-xs;
 }
 @utility finding-head {
   @apply flex flex-wrap items-center gap-2 px-2.5 py-2 preset-tonal-primary;

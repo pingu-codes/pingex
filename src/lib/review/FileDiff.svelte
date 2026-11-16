@@ -430,7 +430,7 @@
 
 {#snippet pendingCard(entry: PendingEntry)}
   <div
-    class="my-2 mr-3 ml-[104px] flex items-start gap-2 rounded-container border border-dashed border-surface-300-700 p-2.5 text-xs"
+    class="diff-inset flex items-start gap-2 rounded-container border border-dashed border-surface-300-700 p-2.5 text-xs"
   >
     <span class="status-badge preset-tonal">Pending</span>
     <div class="min-w-0 grow">

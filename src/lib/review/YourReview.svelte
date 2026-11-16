@@ -19,6 +19,7 @@
   let {
     pending,
     busy = false,
+    canSubmit = false,
     error = null,
     stale = false,
     onSubmit,
@@ -32,6 +33,8 @@
   }: {
     pending: PendingReviewStore;
     busy?: boolean;
+    /** There is something to post (`PrUnderReview.canSubmit`). */
+    canSubmit?: boolean;
     error?: string | null;
     /** The PR moved on since the entries were written. */
     stale?: boolean;
@@ -64,9 +67,6 @@
   const count = $derived(pending.entries.length);
   const submitLabel = $derived(
     count === 0 ? "Submit review" : `Submit review with ${count} ${count === 1 ? "comment" : "comments"}`,
-  );
-  const canSubmit = $derived(
-    !pending.loadError && (count > 0 || pending.summary.trim().length > 0 || (!ownPr && pending.verdict === "approve")),
   );
 </script>
 

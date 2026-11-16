@@ -264,6 +264,38 @@ describe("submitting", () => {
     expect(pending.entries).toHaveLength(1);
     expect(mocked.reviewMarkSeen).not.toHaveBeenCalled();
   });
+
+  it("refuses a review with nothing to post, and an author's bare Approve", async () => {
+    const { review, pending } = open();
+    await vi.waitFor(() => expect(review.ready).toBe(true));
+    expect(review.canSubmit).toBe(false);
+    expect(await review.submit()).toBe(false);
+    expect(mocked.reviewSubmitPendingReview).not.toHaveBeenCalled();
+
+    pending.setSummary("Looks good");
+    expect(review.canSubmit).toBe(true);
+
+    const own = open("author");
+    await vi.waitFor(() => expect(own.review.ready).toBe(true));
+    own.pending.setVerdict("approve");
+    expect(own.review.canSubmit).toBe(false);
+  });
+
+  it("says it is submitting, and lets no write start meanwhile", async () => {
+    const posting = deferred<void>();
+    mocked.reviewSubmitPendingReview.mockReturnValue(posting.promise as never);
+    const { review, pending } = open();
+    await vi.waitFor(() => expect(review.ready).toBe(true));
+    pending.add(COMMENT);
+
+    const submitted = review.submit();
+    await vi.waitFor(() => expect(review.isBusy("submit")).toBe(true));
+    expect(await review.write(() => commands.reviewReply(REPO, PR, 10, "Thanks"), "thread:T1")).toBe(false);
+    expect(mocked.reviewReply).not.toHaveBeenCalled();
+    posting.resolve();
+    expect(await submitted).toBe(true);
+    expect(review.isBusy("submit")).toBe(false);
+  });
 });
 
 describe("writes and reads by SHA", () => {
@@ -275,6 +307,31 @@ describe("writes and reads by SHA", () => {
     expect(await review.write(() => commands.reviewReply(REPO, PR, 10, "Thanks"))).toBe(true);
     expect(mocked.reviewPrDetail).toHaveBeenCalledOnce();
     expect(order(mocked.reviewReply)[0]).toBeLessThan(order(mocked.reviewPrDetail)[0]);
+  });
+
+  it("keys a write, so two threads' writes run side by side and each says it is busy", async () => {
+    const first = deferred<null>();
+    const second = deferred<null>();
+    mocked.reviewReply.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { review } = open();
+    await vi.waitFor(() => expect(review.detail).not.toBeNull());
+
+    const a = review.write(() => commands.reviewReply(REPO, PR, 10, "One"), "thread:T1");
+    const b = review.write(() => commands.reviewReply(REPO, PR, 11, "Two"), "thread:T2");
+    expect(review.isBusy("thread:T1")).toBe(true);
+    expect(review.isBusy("thread:T2")).toBe(true);
+    expect(review.busy).toBe(true);
+    // The same thread again, while its write runs: refused.
+    expect(await review.write(() => commands.reviewReply(REPO, PR, 10, "Again"), "thread:T1")).toBe(false);
+
+    first.resolve(null);
+    expect(await a).toBe(true);
+    expect(review.isBusy("thread:T1")).toBe(false);
+    second.reject(new Error("thread is gone"));
+    expect(await b).toBe(false);
+    expect(review.error).toBe("thread is gone");
+    expect(review.errorKey).toBe("thread:T2");
+    expect(mocked.reviewReply).toHaveBeenCalledTimes(2);
   });
 
   it("saves a viewed mark, and says when that fails", async () => {

@@ -78,4 +78,54 @@ describe("submitState", () => {
     });
     expect(action.error).toBe("Could not reply: timeout");
   });
+
+  describe("keyed runs", () => {
+    it("say which key is busy, and let different keys overlap", async () => {
+      const action = submitState();
+      const a = deferred();
+      const b = deferred();
+      const first = action.run(() => a.promise, "thread:1");
+      const second = action.run(() => b.promise, "thread:2");
+      expect(action.isBusy("thread:1")).toBe(true);
+      expect(action.isBusy("thread:2")).toBe(true);
+      expect(action.isBusy("submit")).toBe(false);
+      expect(action.busy).toBe(true);
+
+      a.resolve();
+      expect(await first).toBe(true);
+      expect(action.isBusy("thread:1")).toBe(false);
+      expect(action.busy).toBe(true);
+      b.resolve();
+      expect(await second).toBe(true);
+      expect(action.busy).toBe(false);
+    });
+
+    it("refuse a second run on the same key, and any run beside an unkeyed one", async () => {
+      const action = submitState();
+      const gate = deferred();
+      const first = action.run(() => gate.promise, "thread:1");
+      expect(await action.run(async () => {}, "thread:1")).toBe(false);
+      // An unkeyed run waits for everything, as before keys.
+      expect(await action.run(async () => {})).toBe(false);
+      gate.resolve();
+      await first;
+
+      const whole = deferred();
+      const unkeyed = action.run(() => whole.promise);
+      expect(await action.run(async () => {}, "thread:2")).toBe(false);
+      whole.resolve();
+      expect(await unkeyed).toBe(true);
+    });
+
+    it("name the key a failure came from", async () => {
+      const action = submitState();
+      await action.run(async () => {
+        throw new Error("thread is gone");
+      }, "thread:9");
+      expect(action.error).toBe("thread is gone");
+      expect(action.errorKey).toBe("thread:9");
+      action.error = null;
+      expect(action.errorKey).toBeNull();
+    });
+  });
 });

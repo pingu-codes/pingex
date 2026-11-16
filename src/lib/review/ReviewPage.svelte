@@ -782,6 +782,7 @@
               {people}
               {pending}
               {busy}
+              canSubmit={review.canSubmit}
               stale={review.stale}
               onSubmit={() => review.submit()}
               onJump={(entry) => reading.jumpTo(entryLocation(entry).path)}

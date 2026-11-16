@@ -171,7 +171,7 @@
   role="group"
   aria-label="Thread on {location}"
   id="thread-{thread.key}"
-  class="my-2 mr-3 ml-[104px] overflow-hidden rounded-container border border-surface-200-800 bg-surface-100-900 text-xs"
+  class="diff-inset overflow-hidden rounded-container border border-surface-200-800 bg-surface-100-900 text-xs"
 >
   {#each thread.comments as comment (comment.id)}
     <ActionMenu

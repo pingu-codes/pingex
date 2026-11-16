@@ -50,7 +50,7 @@
 <div
   role="group"
   aria-label="New {mode === "suggestion" ? "suggestion" : "comment"} on {lower}"
-  class="my-2 mr-3 ml-[104px] flex flex-col gap-2 rounded-container border border-primary-500/40 bg-surface-100-900 p-2.5 text-xs"
+  class="diff-inset flex flex-col gap-2 rounded-container border border-primary-500/40 bg-surface-100-900 p-2.5 text-xs"
   onkeydown={keydown}
 >
   {#if mode === "suggestion"}

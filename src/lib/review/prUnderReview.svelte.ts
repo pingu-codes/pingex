@@ -9,8 +9,11 @@
 // - The stored Pending review is read once, beside the first head's marks.
 // - Reads by SHA ("changes since", a whole file) and marking the Seen head
 //   fetch the PR's refs first (ADR 0004).
-// - Submit posts the review, then marks the head as seen, then re-reads.
-// - Every write through `write` re-reads the PR after it.
+// - Submit posts the review, then marks the head as seen, then re-reads. It
+//   refuses a review there is nothing to post for (`canSubmit`).
+// - Every write through `write` re-reads the PR after it. A write names what
+//   it acts on (`thread:<id>`, `pr`), so each control shows its own spinner
+//   (`isBusy`); nothing writes while the review is submitting.
 //
 // Construct it during component setup: it reads through `query`, whose
 // effects belong to the component.
@@ -138,6 +141,28 @@ export class PrUnderReview {
     return this.#action.busy || this.#sinceRead !== null;
   }
 
+  /** A write with this key (`thread:<id>`, `pr`) is running, or with
+   *  `submit`, the review is being submitted. */
+  isBusy(key: string): boolean {
+    return this.#action.isBusy(key);
+  }
+
+  /** The key of the write `error` came from, when it named one. */
+  get errorKey(): string | null {
+    return this.#action.errorKey;
+  }
+
+  /** There is something to post: an entry, a summary, or an Approve, which
+   *  GitHub does not take from the PR's author. Not while the stored review
+   *  could not be read, since posting would drop it. */
+  get canSubmit(): boolean {
+    const pending = this.#pending;
+    if (pending.loadError) return false;
+    return (
+      pending.entries.length > 0 || pending.summary.trim().length > 0 || (!this.ownPr && pending.verdict === "approve")
+    );
+  }
+
   /** Why the last of those failed, or `null`. */
   get error(): string | null {
     return this.#action.error;
@@ -175,12 +200,13 @@ export class PrUnderReview {
   }
 
   /** Post the Pending review, mark the head as seen, and re-read the PR.
-   *  False when it didn't post; `error` says why. */
+   *  False when it didn't post (nothing to post, something else running, or
+   *  GitHub refused; `error` says why for the last). */
   async submit(): Promise<boolean> {
     const at = this.detail;
-    if (!at || this.#action.busy) return false;
+    if (!at || this.#action.busy || !this.canSubmit) return false;
     if (this.ownPr && this.#pending.verdict !== "comment") this.#pending.setVerdict("comment");
-    const posted = await this.#action.run(() => this.#pending.submit());
+    const posted = await this.#action.run(() => this.#pending.submit(), "submit");
     if (!posted) return false;
     // What "changes since your review" measures from. Best effort: a
     // PRs-only repository has no clone to pin it in.
@@ -191,13 +217,16 @@ export class PrUnderReview {
     return true;
   }
 
-  /** Run a write to the PR, then re-read it. False when either failed;
-   *  `error` says why. */
-  write(work: () => Promise<unknown>): Promise<boolean> {
+  /** Run a write to the PR, then re-read it. False when either failed
+   *  (`error` says why) or it was refused: the review is submitting, or a
+   *  write with the same `key` is running. Without a key, it waits for
+   *  nothing else to be running. */
+  write(work: () => Promise<unknown>, key?: string): Promise<boolean> {
+    if (this.#action.isBusy("submit")) return Promise.resolve(false);
     return this.#action.run(async () => {
       await work();
       await this.#reload();
-    });
+    }, key);
   }
 
   /** A file at one of the PR's commits, read by SHA once the PR's refs are
