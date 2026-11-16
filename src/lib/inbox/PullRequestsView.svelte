@@ -398,9 +398,9 @@
           pr,
           "close",
           {
-            title: "Close pull request",
+            title: ACTION_LABELS.closePr,
             body: "Close this pull request without merging. It can be reopened on GitHub.",
-            confirmLabel: "Close pull request",
+            confirmLabel: ACTION_LABELS.closePr,
           },
           () => commands.reviewClose(repoPath, pr.number),
         );

@@ -1,7 +1,7 @@
 <!--
   One agent Finding inline at its line: severity, explanation, evidence, and
   "draft, only you can see this" until the reviewer adds it to the review.
-  Add to my review takes the Finding's text (or an edit of it) into the
+  Add to review takes the Finding's text (or an edit of it) into the
   pending review; Dismiss asks why, and the next agent review hears it.
   A Finding merged into a human comment shows as one line.
 -->
@@ -10,8 +10,9 @@
   import { openDialog } from "$lib/app/dialogs.svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import FindingTextDialog from "$lib/review/FindingTextDialog.svelte";
-  import { findingBody } from "$lib/review/findings.svelte";
+  import { DISMISS_LABELS, findingBody } from "$lib/review/findings.svelte";
   import { mergedFindingLine } from "$lib/review/reviewFind";
   import type { DismissReason, Finding } from "$lib/types";
 
@@ -62,10 +63,10 @@
   const severity = $derived(SEVERITY[finding.severity]);
 
   const dismissMenu: MenuEntry[] = $derived([
-    { id: "notAProblem", label: "Not a problem", shortcut: "1" },
-    { id: "alreadyRaised", label: "Already raised in a comment", shortcut: "2" },
-    { id: "outOfScope", label: "Out of scope for this PR", shortcut: "3" },
-    { id: "wrong", label: "Wrong, tell the agent why…" },
+    { id: "notAProblem", label: DISMISS_LABELS.notAProblem, shortcut: "1" },
+    { id: "alreadyRaised", label: DISMISS_LABELS.alreadyRaised, shortcut: "2" },
+    { id: "outOfScope", label: DISMISS_LABELS.outOfScope, shortcut: "3" },
+    { id: "wrong", label: `${DISMISS_LABELS.wrong}, tell the agent why…` },
     { kind: "separator" },
     { id: "skip", label: `Skip this kind of finding in ${repoName}…` },
   ]);
@@ -136,7 +137,7 @@
         </label>
         <div class="flex gap-1.5">
           <button type="button" class="btn btn-sm preset-tonal text-[11px]" disabled={!draft.trim()} onclick={save}>
-            {added ? "Save" : "Add to my review"}
+            {added ? "Save" : ACTION_LABELS.addToReview}
           </button>
           <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={() => (editing = false)}>
             Cancel
@@ -156,11 +157,11 @@
           {#if added}
             <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={edit}>Edit</button>
             <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={onRemove}>
-              Remove from review
+              {ACTION_LABELS.removeFromReview}
             </button>
           {:else}
             <button type="button" class="btn btn-sm preset-tonal text-[11px]" onclick={() => onAdd()}>
-              Add to my review
+              {ACTION_LABELS.addToReview}
             </button>
             <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={edit}>Edit</button>
           {/if}

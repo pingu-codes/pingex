@@ -5,6 +5,8 @@
   straight to GitHub.
 -->
 <script lang="ts">
+  import { ACTION_LABELS } from "$lib/review/actions";
+
   let {
     label,
     mode,
@@ -12,7 +14,7 @@
     initialBody = "",
     editing = false,
     inset = true,
-    addLabel = editing ? "Save" : "Add to review",
+    addLabel = editing ? "Save" : ACTION_LABELS.addToReview,
     onAdd,
     onCancel,
   }: {

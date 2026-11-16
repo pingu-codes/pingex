@@ -17,6 +17,7 @@
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import type { People } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import CommentBody from "$lib/review/CommentBody.svelte";
   import CommentEditor from "$lib/review/CommentEditor.svelte";
   import type { CommentThread } from "$lib/review/review";
@@ -278,7 +279,7 @@
         </button>
       </TooltipAnchor>
       <button type="button" class="btn btn-sm preset-tonal text-[11px]" disabled={!reply.trim()} onclick={addToReview}>
-        Add to review
+        {ACTION_LABELS.addToReview}
       </button>
     </div>
   </div>

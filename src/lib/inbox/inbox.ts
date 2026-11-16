@@ -429,7 +429,7 @@ export function primaryAction(
   if (context.checkedOut === false && NEEDS_WORKTREE.has(chosen.id)) {
     return context.checkingOut
       ? { id: "checkOut", label: "Checking out…", disabled: true }
-      : { id: "checkOut", label: "Check out" };
+      : { id: "checkOut", label: ACTION_LABELS.checkOut };
   }
   return chosen;
 }

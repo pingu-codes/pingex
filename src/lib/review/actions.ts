@@ -13,6 +13,7 @@ export const ACTION_LABELS = {
   /** The bulk bar's, for several PRs at once. */
   startAgentReviews: "Start agent reviews",
   addToReview: "Add to review",
+  removeFromReview: "Remove from review",
   markSeen: "Mark as seen",
   addBranchOnTop: "Add branch on top",
   reviewWholeStack: "Review whole stack",

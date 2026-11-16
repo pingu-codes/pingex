@@ -152,11 +152,44 @@ describe("agent findings on the review page", () => {
     await waitFor(() => expect(document.querySelector("[data-find-current]")).toHaveTextContent(/Same as tomasz/));
   });
 
+  it("asks before adding a finding to a review stuck on an older commit, as a line comment does", async () => {
+    const user = userEvent.setup();
+    // A pending comment on a line the latest commit's diff lacks keeps the review on the old head.
+    await commands.reviewSavePendingReview(repoDir, THREADED_PR, {
+      headSha: "0ld0ld0",
+      entries: [
+        {
+          kind: "comment",
+          id: "c1",
+          anchor: { path: "src/lib/loader.ts", side: "RIGHT", line: 999, startLine: null },
+          body: "Guard this",
+        },
+      ],
+      summary: "",
+      verdict: "comment",
+      updatedAt: 0,
+    });
+    renderPage();
+    const finding = await card("Read errors lose the path");
+
+    await user.click(within(finding).getByRole("button", { name: "Add to review" }));
+    let dialog = await screen.findByRole("dialog", { name: "Add to a review on an older commit?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(finding).getByText(/draft, only you can see this/)).toBeInTheDocument();
+    expect(commands.reviewSetFindingState).not.toHaveBeenCalled();
+
+    await user.click(within(finding).getByRole("button", { name: "Add to review" }));
+    dialog = await screen.findByRole("dialog", { name: "Add to a review on an older commit?" });
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    await waitFor(() => expect(within(finding).getByText(/added to your review/)).toBeInTheDocument());
+  });
+
   it("adds a finding to my review, and lets me edit what it posts", async () => {
     const user = userEvent.setup();
     renderPage();
     const finding = await card("Read errors lose the path");
-    await user.click(within(finding).getByRole("button", { name: "Add to my review" }));
+    await user.click(within(finding).getByRole("button", { name: "Add to review" }));
 
     await waitFor(() => expect(within(yourReview()).getByText("loader.ts:7")).toBeInTheDocument());
     expect(within(finding).getByText(/added to your review/)).toBeInTheDocument();

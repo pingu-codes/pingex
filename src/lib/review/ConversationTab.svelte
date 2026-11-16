@@ -2,10 +2,11 @@
   The review page's Conversation tab: the PR's description, its comments,
   reviews and threads in order, and its commits. `threadCard` is the page's
   thread card, the same one the Files tab shows. Your own comments and
-  review summaries carry a pencil to edit them in place.
+  review summaries carry a pencil to edit them in place; your comments also
+  a bin to delete them.
 -->
 <script lang="ts">
-  import { Pencil } from "@lucide/svelte";
+  import { Pencil, Trash2 } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import type { People } from "$lib/inbox/inbox";
@@ -25,6 +26,7 @@
     threadCard,
     isBusy = () => false,
     onEditComment,
+    onDeleteComment,
     onEditReview,
   }: {
     pr: PrDetail;
@@ -39,6 +41,8 @@
     isBusy?: (key: string) => boolean;
     /** Edit a conversation comment; resolves whether it was posted. */
     onEditComment?: (comment: PrComment, body: string) => Promise<boolean>;
+    /** Delete a conversation comment, after asking. */
+    onDeleteComment?: (comment: PrComment) => void;
     /** Edit a submitted review's summary; resolves whether it was posted. */
     onEditReview?: (review: PrReview, body: string) => Promise<boolean>;
   } = $props();
@@ -47,18 +51,15 @@
   let editing = $state<string | null>(null);
 
   // A comment without a REST id (0) can't be addressed to edit.
-  const ownComment = (comment: PrComment) =>
-    !!onEditComment && !!viewer && comment.author === viewer && comment.id !== 0;
+  const ownComment = (comment: PrComment) => !!viewer && comment.author === viewer && comment.id !== 0;
   const ownReview = (review: PrReview) => !!onEditReview && !!viewer && review.author === viewer;
+  /** A card's own actions, shown while it is pointed at or focused. */
+  const CARD_ACTION =
+    "btn-icon btn-icon-sm hover:preset-tonal -my-1 text-surface-500 opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100";
 </script>
 
 {#snippet editButton(key: string, label: string)}
-  <TooltipButton
-    type="button"
-    {label}
-    class="btn-icon btn-icon-sm hover:preset-tonal -my-1 text-surface-500 opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100"
-    onclick={() => (editing = key)}
-  >
+  <TooltipButton type="button" {label} class={CARD_ACTION} onclick={() => (editing = key)}>
     <Pencil size={12} aria-hidden="true" />
   </TooltipButton>
 {/snippet}
@@ -86,7 +87,20 @@
           <span class="text-surface-500">{new Date(comment.createdAt).toLocaleString()}</span>
           <span class="grow"></span>
           {#if ownComment(comment) && editing !== key}
-            {@render editButton(key, "Edit comment")}
+            {#if onEditComment}
+              {@render editButton(key, "Edit comment")}
+            {/if}
+            {#if onDeleteComment}
+              <TooltipButton
+                type="button"
+                label="Delete comment"
+                class={CARD_ACTION}
+                disabled={isBusy(key)}
+                onclick={() => onDeleteComment(comment)}
+              >
+                <Trash2 size={12} aria-hidden="true" />
+              </TooltipButton>
+            {/if}
           {/if}
         </div>
         {#if editing === key && onEditComment}

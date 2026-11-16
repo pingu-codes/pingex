@@ -7,7 +7,7 @@ import { PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import ReviewPage from "$lib/review/ReviewPage.svelte";
 import { commands } from "$lib/services/homeRouting";
 import { DESK_REPOS, THREADED_PR } from "$lib/services/preview/demoDesk";
-import { deskInbox } from "$lib/services/preview/desk";
+import { deskInbox, liveRepo } from "$lib/services/preview/desk";
 import { toaster } from "$lib/toaster";
 import type { CheckLog } from "$lib/types";
 
@@ -23,6 +23,7 @@ vi.mock("$lib/services/homeRouting", async (importOriginal) => {
       reviewResolveThread: vi.fn(actual.commands.reviewResolveThread),
       reviewUnresolveThread: vi.fn(actual.commands.reviewUnresolveThread),
       reviewEditComment: vi.fn(actual.commands.reviewEditComment),
+      reviewDeleteComment: vi.fn(actual.commands.reviewDeleteComment),
       reviewEditReviewBody: vi.fn(actual.commands.reviewEditReviewBody),
       reviewDiscardPendingReview: vi.fn(actual.commands.reviewDiscardPendingReview),
     },
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.mocked(commands.reviewResolveThread).mockClear();
   vi.mocked(commands.reviewUnresolveThread).mockClear();
   vi.mocked(commands.reviewEditComment).mockClear();
+  vi.mocked(commands.reviewDeleteComment).mockClear();
   vi.mocked(commands.reviewEditReviewBody).mockClear();
   vi.mocked(commands.reviewDiscardPendingReview).mockClear();
 });
@@ -759,6 +761,29 @@ describe("thread and review writes", () => {
       ),
     );
     expect(await within(thread).findByText("Typo in the title.")).toBeInTheDocument();
+  });
+
+  it("deletes your own conversation comment after asking", async () => {
+    const user = userEvent.setup();
+    const detail = liveRepo(repoDir).details.get(THREADED_PR);
+    if (!detail) throw new Error("no seeded detail");
+    const others = detail.comments.filter((comment) => comment.path === null);
+    detail.comments.push({ ...others[0], id: 7001, author: "ciaran", body: "Retry count is fine by me." });
+    render(DialogHost);
+    renderPage({ inbox: deskInbox(repoDir) });
+    await opened();
+    await user.click(screen.getByRole("radio", { name: /^Conversation/ }));
+    const conversation = within(screen.getByRole("region", { name: /^Conversation/ }));
+    // mira-k's comment is not yours.
+    expect(conversation.getAllByRole("button", { name: "Delete comment" })).toHaveLength(1);
+
+    await user.click(conversation.getByRole("button", { name: "Delete comment" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this comment?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(commands.reviewDeleteComment).toHaveBeenCalledWith(repoDir, { kind: "conversation", id: 7001 }),
+    );
+    await waitFor(() => expect(conversation.queryByText("Retry count is fine by me.")).not.toBeInTheDocument());
   });
 
   it("edits the summary of your own submitted review", async () => {

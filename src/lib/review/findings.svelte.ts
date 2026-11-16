@@ -29,6 +29,10 @@ export class FindingsStore {
   findings = $state<Finding[]>([]);
   loaded = $state(false);
   error = $state<string | null>(null);
+  /** Asked before a Finding joins the pending review as a new entry, as a
+   *  line comment is: the page's check that the review is on the PR's head
+   *  (`ReviewPage.readyToAdd`). False leaves it a draft. */
+  beforeAdd: () => boolean | Promise<boolean> = () => true;
 
   constructor(
     readonly repoDir: string,
@@ -123,11 +127,13 @@ export class FindingsStore {
     return this.pending.hasFinding(finding.id) || finding.state === "added";
   }
 
-  /** Add to my review, with the Finding's text or the reviewer's edit. */
+  /** Add to review, with the Finding's text or the reviewer's edit. */
   async add(finding: Finding, body = findingBody(finding)): Promise<void> {
     const entry = this.entryFor(finding);
     if (entry) this.pending.update(entry.id, { body });
-    else this.pending.add({ kind: "acceptedFinding", findingId: finding.id, anchor: findingAnchor(finding), body });
+    else if (await this.beforeAdd())
+      this.pending.add({ kind: "acceptedFinding", findingId: finding.id, anchor: findingAnchor(finding), body });
+    else return;
     await this.setState(finding, "added");
   }
 

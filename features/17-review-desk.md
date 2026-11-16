@@ -13,9 +13,11 @@ desk**, **Inbox**, **Seen head**, **Stack**, **PR worktree**) is in
   "changes since", and the Seen head.
 - **Writes:** restack, push stack, and the stack edits (reorder, fold into
   parent, remove, split, rename, add a git branch, delete merged git
-  branches). Check out and Push to PR. The pending review and its submit,
-  replies, resolve, and editing or deleting a comment. Merge, close,
-  retarget, mark ready, and re-run failed checks.
+  branches). Check out and Push to PR. The pending review and its submit or
+  discard, replies, resolve and unresolve, and editing or deleting a
+  comment or a review summary. Merge, close, reopen, retarget, mark ready or
+  convert to draft, edit the title and description, request or remove
+  reviewers, update the branch from its base, and re-run failed checks.
 - **Desk UI:** the Pull requests inbox (`src/lib/inbox/`), the Stack page
   (`src/lib/stack/`), and the review page with agent reviews
   (`src/lib/review/`).
@@ -76,6 +78,41 @@ A PR open in a stack always shows on the Stack page, selected, so the stack is
 beside it however it was opened. `openReview` decides from the last sync; with
 none yet, the PR opens on its own page. The tree folds to a strip of the stack's
 PRs, and the choice is stored. A restack unfolds it to show its progress.
+
+## PR page
+
+The PR page is `ReviewPage`. Its writes go through `PrUnderReview`, and its
+PR menu through `PrManagement`.
+
+Threads and comments. A resolved thread offers Unresolve. Your own posted
+comments carry a pencil, and your conversation comments a bin that asks
+first; your submitted review summaries edit in place on the Conversation
+tab. Each write runs under its own key, so only the thread or comment it
+touches shows a spinner.
+
+The pending review. Its entries edit in place, from their card in the diff
+or their row in Your review, and Discard review deletes the pending review after asking.
+A review written against an older head moves up to the PR's head when every
+entry's lines are in the new diff; otherwise it names the entries that keep
+it there, and a new line comment or agent Finding asks before mixing the two
+commits. Every "Add to review" reads its words from `review/actions.ts`.
+
+Getting to a comment. The file rail switches to a Comments view that lists
+every thread and pending entry, unresolved first, and jumps to its card. n
+and Shift+N walk the unresolved threads, m and Shift+M every comment.
+
+The Checks tab lists every check on the head, grouped by workflow with the
+failing ones first, each with how long it ran and a link out.
+
+The PR menu follows the PR's state. While it is open: Merge, offering only
+the merge methods the repository allows; Close; Mark ready or Convert to
+draft; Edit title and description; Reviewers, to remove a request or ask
+someone the inbox knows or a typed login; and, for a lone PR behind its base,
+Update branch from the base. Once closed it offers Reopen. The header shows
+Merged or Closed, GitHub's review decision and the reviewers.
+
+A long line scrolls its file sideways inside the file, never the page. Rows
+widen to the longest line, and the cards under a line stay in view.
 
 ## Checking out
 

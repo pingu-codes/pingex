@@ -75,6 +75,9 @@
   const pending = new PendingReviewStore(repoDir, number);
   // svelte-ignore state_referenced_locally -- likewise.
   const findings = new FindingsStore(repoDir, number, pending);
+  let page = $state<ReturnType<typeof ReviewPage>>();
+  // A Finding joins a stale review as a line comment does.
+  findings.beforeAdd = () => page?.readyToAdd() ?? true;
 
   // The same reads as the page's: one entry each, so no second request.
   const detailQuery = query("reviewPrDetail", () => [repoDir, number]);
@@ -256,6 +259,7 @@
 {/snippet}
 
 <ReviewPage
+  bind:this={page}
   {repoDir}
   {number}
   {onBack}

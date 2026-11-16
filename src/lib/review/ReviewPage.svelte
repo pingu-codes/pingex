@@ -18,7 +18,7 @@
 <script lang="ts">
   import { AlertTriangle, ArrowUp, ChevronLeft, PanelRightOpen, X } from "@lucide/svelte";
   import { type Snippet, tick, untrack } from "svelte";
-  import { dialogStack, openDialog } from "$lib/app/dialogs.svelte";
+  import { openDialog } from "$lib/app/dialogs.svelte";
   import type { PrMove } from "$lib/app/navigation.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -215,10 +215,8 @@
         else pending.add({ kind: "comment", anchor, body });
         return true;
       };
-      // The line is on the head the page shows: a review left on an older
-      // head moves up to it first, or the reviewer says to mix them.
-      if (!review.stale || review.moveToHead()) return add();
-      return confirmMixedHeads().then((confirmed) => confirmed && add());
+      const ready = readyToAdd();
+      return ready === true ? add() : ready.then((confirmed) => confirmed && add());
     },
     showFiles: () => (tab = "files"),
   });
@@ -415,6 +413,14 @@
   }
 
   // --- lines and the pending review ----------------------------------------
+
+  /** Whether a new entry on a line can join the pending review. The line is
+   *  on the head the page shows: a review left on an older head moves up to
+   *  it first, or the reviewer says to mix them. The caller's agent Findings
+   *  ask too. */
+  export function readyToAdd(): true | Promise<boolean> {
+    return !review.stale || review.moveToHead() ? true : confirmMixedHeads();
+  }
 
   /** A new comment on a review that can't move to the PR's head: it would
    *  post against the older commit too, where its line may differ. */
@@ -920,6 +926,7 @@
                 {threadCard}
                 isBusy={(key) => review.isBusy(key) || review.isBusy("submit")}
                 onEditComment={(comment, body) => editComment(comment, body)}
+                onDeleteComment={(comment) => void deleteComment(comment)}
                 onEditReview={editReviewBody}
               />
             {:else if tab === "checks"}

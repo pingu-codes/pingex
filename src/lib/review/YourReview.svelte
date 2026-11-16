@@ -16,6 +16,7 @@
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import type { People } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import { ACTION_LABELS } from "$lib/review/actions";
   import LineComposer from "$lib/review/LineComposer.svelte";
   import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
   import { entryLabel } from "$lib/review/reviewPage";
@@ -159,7 +160,9 @@
       {/each}
     </div>
   {:else}
-    <p class="text-surface-500">Select lines in the diff to comment, or reply to a thread with Add to review.</p>
+    <p class="text-surface-500">
+      Select lines in the diff to comment, or reply to a thread with {ACTION_LABELS.addToReview}.
+    </p>
   {/if}
 
   {#if stale || pending.writtenAt}

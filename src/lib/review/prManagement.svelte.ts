@@ -23,6 +23,7 @@ import type { MenuEntry } from "$lib/components/actionMenu";
 import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
 import type { People } from "$lib/inbox/inbox";
 import { inboxes } from "$lib/inbox/inboxStore.svelte";
+import { ACTION_LABELS } from "$lib/review/actions";
 import EditPrDialog from "$lib/review/EditPrDialog.svelte";
 import { agentReviewHandlers } from "$lib/review/inboxAgentReviews";
 import {
@@ -144,7 +145,7 @@ export class PrManagement {
           await openDialog(ConfirmDialog, {
             title: `Close #${number}?`,
             body: "The pull request closes without merging. It can be reopened from this menu.",
-            confirmLabel: "Close pull request",
+            confirmLabel: ACTION_LABELS.closePr,
           })
         )
           await this.#write(id, () => commands.reviewClose(repoDir, number));
@@ -155,7 +156,7 @@ export class PrManagement {
           subtitle: `Now into ${at.summary.baseRef}`,
           initial: at.summary.baseRef,
           label: "New base git branch",
-          confirmLabel: "Retarget",
+          confirmLabel: ACTION_LABELS.retarget,
         });
         if (base) await this.#write(id, () => commands.reviewRetarget(repoDir, number, base));
         return;
