@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeAllDialogs } from "$lib/app/dialogs.svelte";
 import DialogHost from "$lib/components/DialogHost.svelte";
+import { isCheckingOut } from "$lib/review/checkingOut.svelte";
 import { resetPrLinks } from "$lib/review/prLinks.svelte";
 import { checkOut, startPrThread, switchToPr } from "$lib/review/prOnDisk";
 import { commands } from "$lib/services/homeRouting";
@@ -115,6 +116,39 @@ describe("checking a PR out", () => {
 
     expect(await done).toBeNull();
     expect(await commands.reviewPrCheckouts(REPO)).toEqual([]);
+  });
+
+  it("shows a toast while it runs, and a second press joins the first", async () => {
+    const created = vi.spyOn(toaster, "create");
+    const dismissed = vi.spyOn(toaster, "dismiss");
+    const run = vi.spyOn(previewCommands, "reviewCheckOut");
+
+    const first = checkOut(REPO, { pr: 9 });
+    const second = checkOut(REPO, { pr: 9 });
+
+    expect(isCheckingOut(REPO, { pr: 9 })).toBe(true);
+    expect(second).toBe(first);
+    const progress = created.mock.results[0]?.value;
+    expect(created.mock.calls[0]?.[0]).toMatchObject({ title: "Checking out #9", duration: Number.POSITIVE_INFINITY });
+
+    expect(await first).toMatchObject({ number: 9 });
+    expect(run).toHaveBeenCalledOnce();
+    expect(dismissed).toHaveBeenCalledWith(progress);
+    expect(isCheckingOut(REPO, { pr: 9 })).toBe(false);
+  });
+
+  it("unlocks and drops its toast when the checkout fails", async () => {
+    const dismissed = vi.spyOn(toaster, "dismiss");
+    const failure = vi.spyOn(toaster, "error");
+    vi.spyOn(previewCommands, "reviewCheckOut").mockRejectedValue(new Error("fetch failed"));
+
+    const done = checkOut(REPO, { pr: 9 });
+    expect(isCheckingOut(REPO, { pr: 9 })).toBe(true);
+
+    expect(await done).toBeNull();
+    expect(dismissed).toHaveBeenCalled();
+    expect(failure).toHaveBeenCalledWith(expect.objectContaining({ description: "fetch failed" }));
+    expect(isCheckingOut(REPO, { pr: 9 })).toBe(false);
   });
 });
 

@@ -51,6 +51,7 @@
   import SinceYouLooked from "$lib/inbox/SinceYouLooked.svelte";
   import StackCard from "$lib/inbox/StackCard.svelte";
   import CompareCommitsDialog from "$lib/review/CompareCommitsDialog.svelte";
+  import { isCheckingOut } from "$lib/review/checkingOut.svelte";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import { commands } from "$lib/services/homeRouting";
   import { query } from "$lib/services/queryCache.svelte";
@@ -267,6 +268,11 @@
       .flatMap((number) => inbox?.prs.find((pr) => pr.number === number) ?? []),
   );
   const allSelectedCheckedOut = $derived(selectedPrs.every((pr) => checkouts.has(pr.number)));
+  const prCheckingOut = (number: number) => isCheckingOut(repoPath, { pr: number });
+  const anySelectedCheckingOut = $derived(selectedPrs.some((pr) => prCheckingOut(pr.number)));
+  /** The stack, or any of its PRs (which check out the whole stack), is being checked out. */
+  const stackCheckingOut = (group: StackGroup) =>
+    isCheckingOut(repoPath, { stack: group.stack.number }) || group.rows.some((row) => prCheckingOut(row.pr.number));
 
   // --- Actions ---
 
@@ -385,6 +391,7 @@
     stackAbove: group !== null && stackPosition(group, row.pr.number).position > 1 && !row.triage.mine,
     agentReview: agentState(row.pr.number),
     checkedOut: checkout === undefined ? undefined : checkout !== null,
+    checkingOut: prCheckingOut(row.pr.number),
   })}
   <PrRow
     {row}
@@ -394,7 +401,7 @@
     agentFindings={agentByNumber.get(row.pr.number)?.findings ?? 0}
     selected={selected.has(row.pr.number)}
     selecting={selectedPrs.length > 0}
-    menu={prMenu(row.pr, { checkout })}
+    menu={prMenu(row.pr, { checkout, checkingOut: prCheckingOut(row.pr.number) })}
     ciEntries={ciMenu(!!checkout)}
     stack={group
       ? { ...stackPosition(group, row.pr.number), first: depth === 0, last: depth === group.rows.length - 1 }
@@ -537,6 +544,7 @@
                 mine={true}
                 {checkout}
                 checkoutKnown={checkoutsKnown}
+                checkingOut={stackCheckingOut(group)}
                 threadCount={checkout?.path ? threadCountForPath(projects(), checkout.path) : 0}
                 onCheckOut={() => handlers.checkOutStack(repoPath, group)}
                 onOpenStack={() => handlers.openStack(repoPath, group)}
@@ -567,6 +575,7 @@
                       onPerson={togglePerson}
                       checkout={stackCheckout(group)}
                       checkoutKnown={checkoutsKnown}
+                      checkingOut={stackCheckingOut(group)}
                       onCheckOut={() => handlers.checkOutStack(repoPath, group)}
                     >
                       {#snippet row(entry, index)}
@@ -630,7 +639,7 @@
         <button
           type="button"
           class="btn btn-sm text-[11px] hover:preset-tonal"
-          disabled={allSelectedCheckedOut}
+          disabled={allSelectedCheckedOut || anySelectedCheckingOut}
           onclick={() =>
             handlers.checkOut(
               repoPath,

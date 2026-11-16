@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefreshIcon from "$lib/components/RefreshIcon.svelte";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import type { PrCheckout } from "$lib/types";
   /**
@@ -13,6 +14,7 @@
     checkout = null,
     known = true,
     mine,
+    checkingOut = false,
     onCheckOut,
     onWork,
     onPush,
@@ -21,6 +23,8 @@
     /** `checkout` has been read: `null` then means it isn't checked out. */
     known?: boolean;
     mine: boolean;
+    /** Check out is running: the button locks until it finishes. */
+    checkingOut?: boolean;
     onCheckOut?: () => void;
     onWork?: () => void;
     onPush?: () => void;
@@ -43,7 +47,19 @@
   <button type="button" class="btn btn-sm preset-tonal text-xs" onclick={onPush}>Push to PR</button>
 {/if}
 {#if known && !checkout && onCheckOut}
-  <button type="button" class="btn btn-sm preset-filled-primary-500 text-xs" onclick={onCheckOut}>Check out</button>
+  <button
+    type="button"
+    class="btn btn-sm preset-filled-primary-500 text-xs"
+    disabled={checkingOut}
+    aria-busy={checkingOut}
+    onclick={onCheckOut}
+  >
+    {#if checkingOut}
+      <RefreshIcon spinning size={12} />Checking out…
+    {:else}
+      Check out
+    {/if}
+  </button>
 {/if}
 {#if onWork}
   <button

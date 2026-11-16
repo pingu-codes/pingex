@@ -13,6 +13,7 @@ import { quietRefresh } from "$lib/app/appData.svelte";
 import { openDialog } from "$lib/app/dialogs.svelte";
 import { syncInbox } from "$lib/inbox/inboxStore.svelte";
 import AdoptWorktreeDialog from "$lib/review/AdoptWorktreeDialog.svelte";
+import { type CheckOutWhat, inFlight } from "$lib/review/checkingOut.svelte";
 import { linkOrDelete } from "$lib/review/prThreadLink";
 import { type StartedThread, startThreadWithTurn } from "$lib/services/api";
 import { commands } from "$lib/services/homeRouting";
@@ -35,29 +36,42 @@ import { basename } from "$lib/utils/path";
 /** The hint on anything that needs the PR's worktree before it exists. */
 export const CHECK_OUT_FIRST = "Check out first";
 
-/** What to check out: a PR (a stack's PR checks out the whole stack), or a
- *  stack by GitHub's number. */
-export type CheckOutWhat = { pr: number } | { stack: number };
+export type { CheckOutWhat } from "$lib/review/checkingOut.svelte";
 
 type BranchInUse = Extract<CheckOutOutcome, { kind: "branchInUse" }>;
 type CheckedOut = Extract<CheckOutOutcome, { kind: "checkedOut" }>;
 
 /**
- * Check `what` out, with the Undo toast for a new worktree and the setup
- * command's progress. A git branch already checked out somewhere is offered
- * for adoption. Resolves the checkout once setup has finished (unless
- * `awaitSetup` is false), or `null` when cancelled or failed.
+ * Check `what` out, with a toast while it runs, the Undo toast for a new
+ * worktree and the setup command's progress. A git branch already checked
+ * out somewhere is offered for adoption. Pressing Check out again while it
+ * runs joins the running checkout (`isCheckingOut` locks the buttons).
+ * Resolves the checkout once setup has finished (unless `awaitSetup` is
+ * false), or `null` when cancelled or failed.
  */
-export async function checkOut(
+export function checkOut(
   repoDir: string,
   what: CheckOutWhat,
   { awaitSetup = true }: { awaitSetup?: boolean } = {},
 ): Promise<PrCheckout | null> {
+  return inFlight(repoDir, what, () => runCheckOut(repoDir, what, awaitSetup));
+}
+
+async function runCheckOut(repoDir: string, what: CheckOutWhat, awaitSetup: boolean): Promise<PrCheckout | null> {
   try {
-    const outcome =
-      "pr" in what
-        ? await commands.reviewCheckOut(repoDir, what.pr)
-        : await commands.reviewCheckOutStack(repoDir, what.stack);
+    const progress = toastProgress(
+      "pr" in what ? `Checking out #${what.pr}` : "Checking out the stack",
+      "Fetching from GitHub and making the worktree",
+    );
+    let outcome: CheckOutOutcome;
+    try {
+      outcome =
+        "pr" in what
+          ? await commands.reviewCheckOut(repoDir, what.pr)
+          : await commands.reviewCheckOutStack(repoDir, what.stack);
+    } finally {
+      toaster.dismiss(progress);
+    }
     if (outcome.kind === "branchInUse") return await adopt(repoDir, outcome);
     announce(repoDir, outcome);
     const { checkout } = outcome;

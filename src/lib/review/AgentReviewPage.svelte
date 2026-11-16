@@ -15,6 +15,7 @@
     rerunAgentReview,
     reviewTarget,
   } from "$lib/review/agentReviews.svelte";
+  import { isCheckingOut } from "$lib/review/checkingOut.svelte";
   import type { LineSlot } from "$lib/review/FileDiff.svelte";
   import FindingCard from "$lib/review/FindingCard.svelte";
   import { FindingsStore } from "$lib/review/findings.svelte";
@@ -243,6 +244,7 @@
     known={checkout !== undefined}
     mine={inbox?.triage.find((entry) => entry.number === number)?.mine ?? false}
     {onCheckOut}
+    checkingOut={isCheckingOut(repoDir, { pr: number })}
     onWork={detail && onWorkOnPr ? () => detail && onWorkOnPr(detail) : undefined}
     onPush={detail && onPushToPr ? () => detail && onPushToPr(detail) : undefined}
   />

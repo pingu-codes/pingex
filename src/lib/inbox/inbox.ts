@@ -385,20 +385,31 @@ export type PrimaryActionId =
   | "checkOut"
   | "open";
 
-export type PrimaryAction = { id: PrimaryActionId; label: string };
+export type PrimaryAction = { id: PrimaryActionId; label: string; disabled?: boolean };
 
 /**
  * The one action a row offers, from its state. `stackAbove` is set for a
  * review request that sits above another PR in the author's stack;
- * `checkedOut` is false once the PR is known not to be checked out.
+ * `checkedOut` is false once the PR is known not to be checked out, and
+ * `checkingOut` is set while its Check out runs.
  */
 export function primaryAction(
   row: InboxRow,
-  context: { stackAbove?: boolean; agentReview?: AgentReviewState | null; checkedOut?: boolean } = {},
+  context: {
+    stackAbove?: boolean;
+    agentReview?: AgentReviewState | null;
+    checkedOut?: boolean;
+    checkingOut?: boolean;
+  } = {},
 ): PrimaryAction {
   const chosen = chosenAction(row, context);
-  // What works in the PR's worktree asks for Check out first.
-  if (context.checkedOut === false && NEEDS_WORKTREE.has(chosen.id)) return { id: "checkOut", label: "Check out" };
+  // What works in the PR's worktree asks for Check out first, and locks while
+  // the checkout runs.
+  if (context.checkedOut === false && NEEDS_WORKTREE.has(chosen.id)) {
+    return context.checkingOut
+      ? { id: "checkOut", label: "Checking out…", disabled: true }
+      : { id: "checkOut", label: "Check out" };
+  }
   return chosen;
 }
 

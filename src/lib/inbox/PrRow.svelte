@@ -345,6 +345,8 @@
             class="btn btn-sm ml-1 max-w-36 min-w-0 text-[11px] {primary.id === "agentReview"
               ? "hover:preset-tonal"
               : "preset-tonal"}"
+            disabled={primary.disabled}
+            aria-busy={primary.disabled && primary.id === "checkOut"}
             onclick={() => onAction(`primary:${primary.id}`)}
           >
             <span class="truncate">{primary.label}</span>

@@ -200,6 +200,15 @@ describe("the primary action", () => {
     expect(primaryAction(row(409), { agentReview: "running" }).label).toBe("Review");
     expect(primaryAction(row(420)).label).toBe("Open");
   });
+
+  it("asks for Check out where the work needs the worktree, and locks while it runs", () => {
+    expect(primaryAction(row(418), { checkedOut: false })).toEqual({ id: "checkOut", label: "Check out" });
+    expect(primaryAction(row(418), { checkedOut: false, checkingOut: true })).toEqual({
+      id: "checkOut",
+      label: "Checking out…",
+      disabled: true,
+    });
+  });
 });
 
 describe("prTimes", () => {

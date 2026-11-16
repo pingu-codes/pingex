@@ -10,6 +10,7 @@
   import { GitBranch } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
+  import RefreshIcon from "$lib/components/RefreshIcon.svelte";
   import type { InboxRow, People, PersonFacet, StackGroup } from "$lib/inbox/inbox";
   import { isRowControl } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
@@ -25,6 +26,7 @@
     mine,
     checkout = null,
     checkoutKnown = false,
+    checkingOut = false,
     threadCount = 0,
     onOpenStack,
     onRestack,
@@ -42,6 +44,8 @@
     checkout?: PrCheckout | null;
     /** `checkout` has been read: `null` then means no worktree. */
     checkoutKnown?: boolean;
+    /** Check out stack is running: the button locks until it finishes. */
+    checkingOut?: boolean;
     threadCount?: number;
     onOpenStack?: () => void;
     onRestack?: () => void;
@@ -77,7 +81,19 @@
 {#snippet onDisk()}
   <WorktreeBadge variant="chip" {checkout} known={checkoutKnown} noneHint="Check out stack creates one." />
   {#if checkoutKnown && !checkout && onCheckOut}
-    <button type="button" class="btn btn-sm text-xs hover:preset-tonal" onclick={onCheckOut}>Check out stack</button>
+    <button
+      type="button"
+      class="btn btn-sm text-xs hover:preset-tonal"
+      disabled={checkingOut}
+      aria-busy={checkingOut}
+      onclick={onCheckOut}
+    >
+      {#if checkingOut}
+        <RefreshIcon spinning size={12} />Checking out…
+      {:else}
+        Check out stack
+      {/if}
+    </button>
   {/if}
 {/snippet}
 

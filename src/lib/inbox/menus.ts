@@ -8,15 +8,21 @@ import type { InboxPr, PrCheckout } from "$lib/types";
 import { basename } from "$lib/utils/path";
 
 /** A PR row's menu. `checkout` is where the PR is checked out, `null` when it
- *  isn't, and `undefined` until read; what needs the worktree waits for it. */
-export function prMenu(pr: InboxPr, context: { checkout: PrCheckout | null | undefined }): MenuEntry[] {
-  const { checkout } = context;
+ *  isn't, and `undefined` until read; what needs the worktree waits for it.
+ *  `checkingOut` locks Check out while one runs. */
+export function prMenu(
+  pr: InboxPr,
+  context: { checkout: PrCheckout | null | undefined; checkingOut?: boolean },
+): MenuEntry[] {
+  const { checkout, checkingOut = false } = context;
   const needsCheckout = checkout ? undefined : CHECK_OUT_FIRST;
   return [
     { id: "open", label: "Open", shortcut: "Enter" },
     checkout
       ? { id: "checkOut", label: "Checked out", hint: basename(checkout.path), disabled: true }
-      : { id: "checkOut", label: `Check out #${pr.number}`, disabled: checkout === undefined },
+      : checkingOut
+        ? { id: "checkOut", label: `Checking out #${pr.number}…`, disabled: true }
+        : { id: "checkOut", label: `Check out #${pr.number}`, disabled: checkout === undefined },
     { id: "newThread", label: "Work on this PR", shortcut: "T", disabled: !checkout, title: needsCheckout },
     { id: "agentReview", label: "Start agent review", shortcut: "R", disabled: !checkout, title: needsCheckout },
     { kind: "separator" },

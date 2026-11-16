@@ -57,4 +57,11 @@ describe("a PR's worktree actions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check out" }));
     expect(onCheckOut).toHaveBeenCalledOnce();
   });
+
+  it("locks Check out while it runs", () => {
+    render(PrWorktreeActions, { checkout: null, known: true, mine: true, checkingOut: true, onCheckOut: vi.fn() });
+    const button = screen.getByRole("button", { name: "Checking out…" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+  });
 });
