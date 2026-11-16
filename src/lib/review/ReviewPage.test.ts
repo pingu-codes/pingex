@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import DialogHost from "$lib/components/DialogHost.svelte";
 import CheckLogList from "$lib/inbox/CheckLogList.svelte";
 import { PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import ReviewPage from "$lib/review/ReviewPage.svelte";
@@ -19,6 +20,10 @@ vi.mock("$lib/services/homeRouting", async (importOriginal) => {
       reviewSubmitPendingReview: vi.fn(actual.commands.reviewSubmitPendingReview),
       reviewPrDetail: vi.fn(actual.commands.reviewPrDetail),
       reviewResolveThread: vi.fn(actual.commands.reviewResolveThread),
+      reviewUnresolveThread: vi.fn(actual.commands.reviewUnresolveThread),
+      reviewEditComment: vi.fn(actual.commands.reviewEditComment),
+      reviewEditReviewBody: vi.fn(actual.commands.reviewEditReviewBody),
+      reviewDiscardPendingReview: vi.fn(actual.commands.reviewDiscardPendingReview),
     },
   };
 });
@@ -43,6 +48,10 @@ beforeEach(() => {
   vi.mocked(commands.reviewSubmitPendingReview).mockClear();
   vi.mocked(commands.reviewPrDetail).mockClear();
   vi.mocked(commands.reviewResolveThread).mockClear();
+  vi.mocked(commands.reviewUnresolveThread).mockClear();
+  vi.mocked(commands.reviewEditComment).mockClear();
+  vi.mocked(commands.reviewEditReviewBody).mockClear();
+  vi.mocked(commands.reviewDiscardPendingReview).mockClear();
 });
 
 /** A promise that never settles: a write still running. */
@@ -601,6 +610,104 @@ describe("writes on the page", () => {
     await opened();
     await user.click(await within(yourReview()).findByRole("button", { name: "Move to latest commit" }));
     expect(within(yourReview()).queryByText(/new commits since you wrote these/)).toBeNull();
+  });
+});
+
+describe("thread and review writes", () => {
+  it("unresolves a resolved thread", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await opened();
+
+    const thread = () => screen.getByRole("group", { name: "Thread on docs/review.md:1" });
+    await user.click(within(thread()).getByRole("button", { name: "Unresolve" }));
+    await waitFor(() => expect(commands.reviewUnresolveThread).toHaveBeenCalledWith(repoDir, "THREAD_3"));
+    expect(await within(thread()).findByRole("button", { name: "Resolve" })).toBeInTheDocument();
+  });
+
+  it("discards the pending review after asking", async () => {
+    const user = userEvent.setup();
+    render(DialogHost);
+    renderPage();
+    await opened();
+    const thread = screen.getByRole("group", { name: "Thread on src/lib/loader.ts:4" });
+    await user.type(within(thread).getByRole("textbox", { name: "Reply" }), "Thanks");
+    await user.click(within(thread).getByRole("button", { name: "Add to review" }));
+
+    await user.click(within(yourReview()).getByRole("button", { name: "Discard review" }));
+    const dialog = await screen.findByRole("dialog", { name: "Discard your pending review?" });
+    await user.click(within(dialog).getByRole("button", { name: "Discard review" }));
+
+    await waitFor(() => expect(commands.reviewDiscardPendingReview).toHaveBeenCalledWith(repoDir, THREADED_PR));
+    expect(within(yourReview()).queryByText("Thanks")).not.toBeInTheDocument();
+    expect(within(yourReview()).queryByRole("button", { name: "Discard review" })).toBeNull();
+  });
+
+  it("edits a pending comment from Your review and from its card in the diff", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await opened();
+    const loader = within(screen.getByRole("region", { name: "src/lib/loader.ts" }));
+    await user.click(loader.getByRole("button", { name: "Select line 7" }));
+    await user.keyboard("c");
+    const composer = within(screen.getByRole("group", { name: "New comment on line 7" }));
+    await user.type(composer.getByRole("textbox", { name: "Comment on line 7" }), "Use utf8");
+    await user.click(composer.getByRole("button", { name: "Add to review" }));
+
+    await user.click(within(yourReview()).getByRole("button", { name: "Edit loader.ts:7" }));
+    const inPanel = within(yourReview()).getByRole("textbox", { name: "Comment on loader.ts:7" });
+    expect(inPanel).toHaveValue("Use utf8");
+    await user.clear(inPanel);
+    await user.type(inPanel, "Read it as utf8{Meta>}{Enter}{/Meta}");
+    expect(within(yourReview()).getByText("Read it as utf8")).toBeInTheDocument();
+    expect(commands.reviewSubmitPendingReview).not.toHaveBeenCalled();
+
+    await user.click(loader.getByRole("button", { name: "Edit pending comment" }));
+    const card = within(screen.getByRole("group", { name: "Edit comment on line 7" }));
+    await user.type(card.getByRole("textbox", { name: "Comment on line 7" }), ", please");
+    await user.click(card.getByRole("button", { name: "Save" }));
+    expect(within(yourReview()).getByText("Read it as utf8, please")).toBeInTheDocument();
+  });
+
+  it("edits your own comment from its pencil", async () => {
+    const user = userEvent.setup();
+    renderPage({ inbox: deskInbox(repoDir) });
+    await opened();
+    const thread = screen.getByRole("group", { name: "Thread on docs/review.md:1" });
+    // Only on your own: ciaran wrote the first comment, mira-k the reply.
+    expect(within(thread).getAllByRole("button", { name: "Edit comment" })).toHaveLength(1);
+
+    await user.click(within(thread).getByRole("button", { name: "Edit comment" }));
+    const box = within(thread).getByRole("textbox", { name: "Edit comment" });
+    await user.clear(box);
+    await user.type(box, "Typo in the title.");
+    await user.click(within(thread).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(commands.reviewEditComment).toHaveBeenCalledWith(
+        repoDir,
+        expect.objectContaining({ kind: "review" }),
+        "Typo in the title.",
+      ),
+    );
+    expect(await within(thread).findByText("Typo in the title.")).toBeInTheDocument();
+  });
+
+  it("edits the summary of your own submitted review", async () => {
+    const user = userEvent.setup();
+    renderPage({ inbox: deskInbox(repoDir) });
+    await opened();
+    await user.click(screen.getByRole("radio", { name: /^Conversation/ }));
+    const conversation = within(screen.getByRole("region", { name: /^Conversation/ }));
+    // tomasz's review is not yours.
+    expect(conversation.getAllByRole("button", { name: /review summary/ })).toHaveLength(1);
+
+    await user.click(conversation.getByRole("button", { name: "Add a review summary" }));
+    await user.type(conversation.getByRole("textbox", { name: "Review summary" }), "Only the heading.");
+    await user.click(conversation.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(commands.reviewEditReviewBody).toHaveBeenCalledWith(repoDir, "PRR_ciaran", "Only the heading."),
+    );
+    expect(await conversation.findByText("Only the heading.")).toBeInTheDocument();
   });
 });
 

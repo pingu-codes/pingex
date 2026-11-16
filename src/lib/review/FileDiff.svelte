@@ -12,16 +12,18 @@
 </script>
 
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Ellipsis, Plus, Sparkles, X } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, Ellipsis, Pencil, Plus, Sparkles, X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import type { MenuEntry, RowArgs } from "$lib/components/actionMenu";
+  import TooltipButton from "$lib/components/TooltipButton.svelte";
   import CommentBody from "$lib/review/CommentBody.svelte";
   import DiffChunk from "$lib/review/DiffChunk.svelte";
   import { highlightFor } from "$lib/review/diffHighlighter.svelte";
   import type { Composer } from "$lib/review/diffReading.svelte";
   import LineComposer from "$lib/review/LineComposer.svelte";
   import { nearViewport, scrolling } from "$lib/review/nearViewport";
+  import type { EntryEdit } from "$lib/review/pendingReview.svelte";
   import type { CommentThread } from "$lib/review/review";
   import { PATH_UNIT } from "$lib/review/reviewFind";
   import {
@@ -64,6 +66,7 @@
     onAddEntry,
     onCancelComposer,
     onRemoveEntry,
+    onUpdateEntry,
     thread,
     afterLine,
     annotated,
@@ -96,6 +99,8 @@
     onAddEntry: (body: string, replacement: string | null) => void;
     onCancelComposer: () => void;
     onRemoveEntry: (id: string) => void;
+    /** Change a pending entry's text; without it the cards have no Edit. */
+    onUpdateEntry?: (id: string, edit: EntryEdit) => void;
     /** How a review thread draws; only needed when `threads` has any. */
     thread?: Snippet<[CommentThread]>;
     afterLine?: Snippet<[LineSlot]>;
@@ -149,6 +154,8 @@
     return keys;
   });
   const toggleLabel = $derived(`Toggle ${file.path}`);
+  /** The pending entry whose card is open to edit. */
+  let editingEntry = $state<string | null>(null);
 
   // A drag down the line numbers extends the selection row by row.
   let dragging = false;
@@ -430,6 +437,28 @@
 {/snippet}
 
 {#snippet pendingCard(entry: PendingEntry)}
+  {#if editingEntry === entry.id && onUpdateEntry}
+    {@const at = entryLocation(entry)}
+    <LineComposer
+      label={entry.kind === "reply" || at.line === null
+        ? entryLabel(entry)
+        : rangeLabel({ start: entry.anchor.startLine ?? at.line, end: at.line })}
+      mode={entry.kind === "suggestion" ? "suggestion" : "comment"}
+      editing
+      initialBody={entry.body}
+      initialReplacement={entry.kind === "suggestion" ? entry.replacement : ""}
+      onAdd={(body, replacement) => {
+        onUpdateEntry(entry.id, replacement === null ? { body } : { body, replacement });
+        editingEntry = null;
+      }}
+      onCancel={() => (editingEntry = null)}
+    />
+  {:else}
+    {@render pendingView(entry)}
+  {/if}
+{/snippet}
+
+{#snippet pendingView(entry: PendingEntry)}
   <div
     class="diff-inset flex items-start gap-2 rounded-container border border-dashed border-surface-300-700 p-2.5 text-xs"
   >
@@ -444,13 +473,23 @@
         >{entry.replacement}</pre>
       {/if}
     </div>
-    <button
+    {#if onUpdateEntry}
+      <TooltipButton
+        type="button"
+        label="Edit pending {entry.kind === "reply" ? "reply" : "comment"}"
+        class="btn-icon btn-icon-sm hover:preset-tonal text-surface-500"
+        onclick={() => (editingEntry = entry.id)}
+      >
+        <Pencil size={12} aria-hidden="true" />
+      </TooltipButton>
+    {/if}
+    <TooltipButton
       type="button"
+      label="Remove pending {entry.kind === "reply" ? "reply" : "comment"}"
       class="btn-icon btn-icon-sm hover:preset-tonal text-surface-500"
-      aria-label="Remove pending {entry.kind === "reply" ? "reply" : "comment"}"
       onclick={() => onRemoveEntry(entry.id)}
     >
       <X size={13} aria-hidden="true" />
-    </button>
+    </TooltipButton>
   </div>
 {/snippet}

@@ -75,6 +75,7 @@
     PrComment,
     PrDetail,
     PrFile,
+    PrReview,
   } from "$lib/types";
   import { submitState } from "$lib/utils/actionState.svelte";
   import { shortSha } from "$lib/utils/format";
@@ -451,6 +452,14 @@
     await review.write(() => commands.reviewResolveThread(repoDir, thread.key), threadKey(thread));
   }
 
+  async function unresolve(thread: CommentThread) {
+    await review.write(() => commands.reviewUnresolveThread(repoDir, thread.key), threadKey(thread));
+  }
+
+  async function editReviewBody(target: PrReview, body: string): Promise<boolean> {
+    return review.write(() => commands.reviewEditReviewBody(repoDir, target.id, body), `review:${target.id}`);
+  }
+
   /** A conversation comment's writes; a thread's comments write under its `threadKey`. */
   const commentKey = (comment: PrComment) => `comment:${comment.id}`;
 
@@ -790,6 +799,7 @@
                 onAddEntry={(body, replacement) => reading.add(body, replacement)}
                 onCancelComposer={() => reading.compose(null)}
                 onRemoveEntry={(id) => pending.remove(id)}
+                onUpdateEntry={(id, edit) => pending.update(id, edit)}
                 afterLine={lineAnnotations}
                 annotated={annotatedLines?.get(file.path)}
                 revealRow={findRow?.path === file.path ? findRow.row : null}
@@ -813,8 +823,12 @@
                 pr={detail}
                 {conversation}
                 {people}
+                {viewer}
                 onJump={(path) => reading.jumpTo(path)}
                 {threadCard}
+                isBusy={(key) => review.isBusy(key) || review.isBusy("submit")}
+                onEditComment={(comment, body) => editComment(comment, body)}
+                onEditReview={editReviewBody}
               />
             {:else if tab === "checks"}
               <ChecksTab
@@ -930,6 +944,7 @@
     onReplyNow={(commentId, body) => replyNow(found, commentId, body)}
     onAddToReview={(body) => holdReply(found, body)}
     onResolve={() => resolve(found)}
+    onUnresolve={() => unresolve(found)}
     onEdit={(comment, body) => editComment(comment, body, threadKey(found))}
     onDelete={(comment) => deleteComment(comment, threadKey(found))}
     agentThreads={prThreads}

@@ -1,7 +1,8 @@
 <!--
   One review thread inline in a file's diff: its comments, each with the
-  comment menu, and a reply box. "Reply now" posts at once; "Add to review"
-  holds the reply in the pending review until Submit.
+  comment menu (and a pencil on your own), and a reply box. "Reply now"
+  posts at once (⌘↵); "Add to review" holds the reply in the pending review
+  until Submit.
 -->
 <script lang="ts" module>
   /** A thread on the PR that "Hand to agent" can send a comment to. */
@@ -9,13 +10,15 @@
 </script>
 
 <script lang="ts">
-  import { Ellipsis, LoaderCircle } from "@lucide/svelte";
+  import { Ellipsis, LoaderCircle, Pencil } from "@lucide/svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import type { MenuEntry } from "$lib/components/actionMenu";
   import TooltipAnchor from "$lib/components/TooltipAnchor.svelte";
+  import TooltipButton from "$lib/components/TooltipButton.svelte";
   import type { People } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
   import CommentBody from "$lib/review/CommentBody.svelte";
+  import CommentEditor from "$lib/review/CommentEditor.svelte";
   import type { CommentThread } from "$lib/review/review";
   import type { PrComment } from "$lib/types";
 
@@ -29,6 +32,7 @@
     onReplyNow,
     onAddToReview,
     onResolve,
+    onUnresolve,
     onEdit,
     onDelete,
     onHandToAgent,
@@ -50,6 +54,8 @@
     /** Hold a reply in the pending review. */
     onAddToReview: (body: string) => void;
     onResolve: () => void;
+    /** Open a resolved thread again; without it a resolved thread offers nothing. */
+    onUnresolve?: () => void;
     onEdit: (comment: PrComment, body: string) => Promise<boolean>;
     onDelete: (comment: PrComment) => void;
     /** Hand one comment to an agent: a new thread (`askOnly` asks for no
@@ -65,7 +71,6 @@
 
   let reply = $state("");
   let editing = $state<number | null>(null);
-  let editBody = $state("");
   let replyBox = $state<HTMLTextAreaElement | null>(null);
 
   const blocked = $derived(busy || paused);
@@ -97,12 +102,9 @@
           { id: "agent-ask", label: "Ask only, no edits", disabled: !!startHint, title: startHint ?? undefined },
         ],
       },
-      {
-        id: "resolve",
-        label: "Resolve thread",
-        shortcut: "CmdOrCtrl+Enter",
-        disabled: thread.resolved || blocked,
-      },
+      thread.resolved && onUnresolve
+        ? { id: "unresolve", label: "Unresolve thread", disabled: blocked }
+        : { id: "resolve", label: "Resolve thread", shortcut: "CmdOrCtrl+Enter", disabled: thread.resolved || blocked },
       { id: "copy-link", label: "Copy link" },
       { id: "open", label: "Open on GitHub" },
       ...(own
@@ -137,6 +139,9 @@
       case "resolve":
         onResolve();
         break;
+      case "unresolve":
+        onUnresolve?.();
+        break;
       case "copy-link":
         onCopy(commentUrl(comment));
         break;
@@ -145,7 +150,6 @@
         break;
       case "edit":
         editing = comment.id;
-        editBody = comment.body;
         break;
       case "delete":
         onDelete(comment);
@@ -164,12 +168,6 @@
     if (!body) return;
     onAddToReview(body);
     reply = "";
-  }
-
-  async function saveEdit(comment: PrComment) {
-    const body = editBody.trim();
-    if (!body || blocked) return;
-    if (await onEdit(comment, body)) editing = null;
   }
 
   /** ⌘↵ in a box sends that box, and never the whole review too. */
@@ -206,40 +204,29 @@
               <span class="status-badge preset-tonal-success">Resolved</span>
             {/if}
             <span class="grow"></span>
+            {#if comment.author === viewer && editing !== comment.id}
+              <!-- Shown on hover or focus: the menu's Edit, one click away. -->
+              <TooltipButton
+                type="button"
+                label="Edit comment"
+                class="btn-icon btn-icon-sm hover:preset-tonal text-surface-500 opacity-0 group-hover/comment:opacity-100 group-focus-within/comment:opacity-100 focus-visible:opacity-100"
+                onclick={() => (editing = comment.id)}
+              >
+                <Pencil size={12} aria-hidden="true" />
+              </TooltipButton>
+            {/if}
             <button {...buttonProps} type="button" class="btn-icon btn-icon-sm hover:preset-tonal text-surface-500">
               <Ellipsis size={14} aria-hidden="true" />
             </button>
           </div>
           {#if editing === comment.id}
-            <label class="sr-only" for="edit-{comment.id}">Edit comment</label>
-            <textarea
+            <CommentEditor
               id="edit-{comment.id}"
-              bind:value={editBody}
-              rows="3"
-              class="field w-full resize-y text-[13px]"
-              onkeydown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  editing = null;
-                } else sendKey(event, () => saveEdit(comment));
-              }}
-            ></textarea>
-            <div class="flex justify-end gap-1.5">
-              <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" onclick={() => (editing = null)}>
-                Cancel
-              </button>
-              <TooltipAnchor label="⌘↵" class="flex">
-                <button
-                  type="button"
-                  class="btn btn-sm preset-tonal text-[11px]"
-                  disabled={blocked || !editBody.trim()}
-                  onclick={() => saveEdit(comment)}
-                >
-                  Save
-                </button>
-              </TooltipAnchor>
-            </div>
+              initial={comment.body}
+              busy={blocked}
+              onSave={(body) => onEdit(comment, body)}
+              onCancel={() => (editing = null)}
+            />
           {:else}
             <CommentBody class="pl-6" body={comment.body} findId="comment:{comment.id}" />
           {/if}
@@ -262,6 +249,15 @@
       {#if !thread.resolved}
         <button type="button" class="btn btn-sm hover:preset-tonal text-[11px]" disabled={blocked} onclick={onResolve}>
           Resolve
+        </button>
+      {:else if onUnresolve}
+        <button
+          type="button"
+          class="btn btn-sm hover:preset-tonal text-[11px]"
+          disabled={blocked}
+          onclick={onUnresolve}
+        >
+          Unresolve
         </button>
       {/if}
       {#if busy}

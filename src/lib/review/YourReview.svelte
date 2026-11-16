@@ -1,20 +1,26 @@
 <!--
   The "Your review" panel: the pending review's entries with where they sit
   and where they came from, the summary, the verdict, and Submit, which
-  names how many comments it posts. `agentReview` is where an agent
-  review's summary card goes; Up next lists the PRs waiting on me.
+  names how many comments it posts. Each entry can be edited or removed
+  here, and Discard review throws the whole review away. `agentReview` is
+  where an agent review's summary card goes; Up next lists the PRs waiting
+  on me.
 -->
 <script lang="ts">
-  import { AlertTriangle, LoaderCircle, PanelRightClose, X } from "@lucide/svelte";
+  import { AlertTriangle, LoaderCircle, PanelRightClose, Pencil, X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
+  import { openDialog } from "$lib/app/dialogs.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Segmented from "$lib/components/Segmented.svelte";
   import TooltipAnchor from "$lib/components/TooltipAnchor.svelte";
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import type { People } from "$lib/inbox/inbox";
   import LoginAvatar from "$lib/inbox/LoginAvatar.svelte";
+  import LineComposer from "$lib/review/LineComposer.svelte";
   import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
   import { entryLabel } from "$lib/review/reviewPage";
   import type { InboxPr, PendingEntry, ReviewVerdict } from "$lib/types";
+  import { submitState } from "$lib/utils/actionState.svelte";
 
   let {
     pending,
@@ -74,6 +80,20 @@
   };
 
   const count = $derived(pending.entries.length);
+  /** The entry open to edit in the list. */
+  let editing = $state<string | null>(null);
+  const discarding = submitState();
+  /** Anything Discard would throw away. */
+  const hasContent = $derived(count > 0 || pending.summary.trim().length > 0 || pending.verdict !== "comment");
+
+  async function discard() {
+    const confirmed = await openDialog(ConfirmDialog, {
+      title: "Discard your pending review?",
+      body: "Its comments, summary and verdict are deleted. None of it was posted, so nothing changes on GitHub.",
+      confirmLabel: "Discard review",
+    });
+    if (confirmed) await discarding.run(() => pending.discard());
+  }
   const submitLabel = $derived(
     count === 0 ? "Submit review" : `Submit review with ${count} ${count === 1 ? "comment" : "comments"}`,
   );
@@ -97,21 +117,45 @@
   {#if pending.entries.length > 0}
     <div class="panel-card flex flex-col p-1.5">
       {#each pending.entries as entry (entry.id)}
-        <div class="group/entry flex items-center">
-          <button type="button" class="menu-row min-w-0" onclick={() => onJump(entry)}>
-            <span class="status-badge {SOURCE[entry.kind].tone}">{SOURCE[entry.kind].label}</span>
-            <span class="font-mono text-[11px]">{entryLabel(entry)}</span>
-            <span class="min-w-0 grow truncate text-surface-500">{entry.body}</span>
-          </button>
-          <button
-            type="button"
-            class="btn-icon btn-icon-sm hover:preset-tonal shrink-0 text-surface-500"
-            aria-label="Remove {entryLabel(entry)} from the review"
-            onclick={() => pending.remove(entry.id)}
-          >
-            <X size={12} aria-hidden="true" />
-          </button>
-        </div>
+        {#if editing === entry.id}
+          <LineComposer
+            label={entryLabel(entry)}
+            mode={entry.kind === "suggestion" ? "suggestion" : "comment"}
+            editing
+            inset={false}
+            initialBody={entry.body}
+            initialReplacement={entry.kind === "suggestion" ? entry.replacement : ""}
+            onAdd={(body, replacement) => {
+              pending.update(entry.id, replacement === null ? { body } : { body, replacement });
+              editing = null;
+            }}
+            onCancel={() => (editing = null)}
+          />
+        {:else}
+          <div class="group/entry flex items-center">
+            <button type="button" class="menu-row min-w-0" onclick={() => onJump(entry)}>
+              <span class="status-badge {SOURCE[entry.kind].tone}">{SOURCE[entry.kind].label}</span>
+              <span class="font-mono text-[11px]">{entryLabel(entry)}</span>
+              <span class="min-w-0 grow truncate text-surface-500">{entry.body}</span>
+            </button>
+            <TooltipButton
+              type="button"
+              label="Edit {entryLabel(entry)}"
+              class="btn-icon btn-icon-sm hover:preset-tonal shrink-0 text-surface-500"
+              onclick={() => (editing = entry.id)}
+            >
+              <Pencil size={12} aria-hidden="true" />
+            </TooltipButton>
+            <TooltipButton
+              type="button"
+              label="Remove {entryLabel(entry)} from the review"
+              class="btn-icon btn-icon-sm hover:preset-tonal shrink-0 text-surface-500"
+              onclick={() => pending.remove(entry.id)}
+            >
+              <X size={12} aria-hidden="true" />
+            </TooltipButton>
+          </div>
+        {/if}
       {/each}
     </div>
   {:else}
@@ -172,6 +216,9 @@
   {#if error}
     <div class="error-note">{error}</div>
   {/if}
+  {#if discarding.error}
+    <div class="error-note">Couldn't discard the review: {discarding.error}</div>
+  {/if}
   <!-- On a wrapper: a disabled button fires no pointer events to hint from. -->
   <TooltipAnchor label="⌘↵" class="flex self-stretch">
     <button
@@ -187,6 +234,16 @@
       {/if}
     </button>
   </TooltipAnchor>
+  {#if hasContent}
+    <button
+      type="button"
+      class="btn btn-sm hover:preset-tonal -mt-1 self-center text-[11px] text-surface-500"
+      disabled={busy || discarding.busy}
+      onclick={discard}
+    >
+      Discard review
+    </button>
+  {/if}
 
   {@render agentReview?.()}
 

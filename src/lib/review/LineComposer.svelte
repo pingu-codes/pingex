@@ -1,13 +1,18 @@
 <!--
-  The inline box for a new comment or suggestion on selected lines. What it
-  adds goes into the pending review, never straight to GitHub.
+  The inline box for a new comment or suggestion on selected lines, or for
+  editing one still in the pending review (`editing`, with its text as the
+  initial values). What it adds goes into the pending review, never
+  straight to GitHub.
 -->
 <script lang="ts">
   let {
     label,
     mode,
     initialReplacement = "",
-    addLabel = "Add to review",
+    initialBody = "",
+    editing = false,
+    inset = true,
+    addLabel = editing ? "Save" : "Add to review",
     onAdd,
     onCancel,
   }: {
@@ -16,6 +21,12 @@
     mode: "comment" | "suggestion";
     /** The selected lines, for a suggestion to start from. */
     initialReplacement?: string;
+    /** The comment's text so far, when editing an entry. */
+    initialBody?: string;
+    /** It edits an entry already in the review, rather than adding one. */
+    editing?: boolean;
+    /** Indented to sit under a diff line; off where it sits in a panel. */
+    inset?: boolean;
     /** The add button's words: where the comment goes. */
     addLabel?: string;
     onAdd: (body: string, replacement: string | null) => void;
@@ -24,7 +35,8 @@
 
   // svelte-ignore state_referenced_locally -- the composer starts from the selection once.
   let replacement = $state(initialReplacement);
-  let body = $state("");
+  // svelte-ignore state_referenced_locally -- likewise, the entry's text.
+  let body = $state(initialBody);
   const lower = $derived(label.charAt(0).toLowerCase() + label.slice(1));
   const ready = $derived(mode === "suggestion" || body.trim().length > 0);
 
@@ -49,8 +61,10 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- Esc and ⌘↵ for the fields inside. -->
 <div
   role="group"
-  aria-label="New {mode === "suggestion" ? "suggestion" : "comment"} on {lower}"
-  class="diff-inset flex flex-col gap-2 rounded-container border border-primary-500/40 bg-surface-100-900 p-2.5 text-xs"
+  aria-label="{editing ? "Edit" : "New"} {mode === "suggestion" ? "suggestion" : "comment"} on {lower}"
+  class="{inset
+    ? "diff-inset"
+    : ""} flex flex-col gap-2 rounded-container border border-primary-500/40 bg-surface-100-900 p-2.5 text-xs"
   onkeydown={keydown}
 >
   {#if mode === "suggestion"}
