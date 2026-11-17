@@ -148,6 +148,24 @@ pub fn resolve(binary: &Path) -> Option<PathBuf> {
     resolve_in(binary, std::env::var("PATH").ok().as_deref())
 }
 
+/// The file a resolved `program` really is, past any symlinks: for Homebrew,
+/// `/opt/homebrew/bin/codex` becomes `…/Caskroom/codex/<version>/bin/codex`.
+/// A running app-server finds its helper binaries (the code-mode host) next to
+/// that file, so it is the path whose disappearance breaks the child. `None`
+/// off the native host, where the share path may not resolve links, and
+/// whenever the lookup fails; the install is then never treated as gone.
+pub(crate) fn install_location(host: &Host, program: &str) -> Option<PathBuf> {
+    matches!(host, Host::Native)
+        .then(|| std::fs::canonicalize(host.to_local(program)).ok())
+        .flatten()
+}
+
+/// Whether the install a child was spawned from has been removed, as a
+/// package-manager upgrade does to the old version's directory.
+pub(crate) fn install_is_gone(installed: &Path) -> bool {
+    !installed.is_file()
+}
+
 /// Why a binary could not be used, phrased for the picker and settings form.
 pub fn missing_message(binary: &Path) -> String {
     let raw = binary.display().to_string();
@@ -261,6 +279,34 @@ mod tests {
 
         assert_eq!(resolve_in(&codex, Some("")), Some(codex.clone()));
         assert!(status_on(&Host::Native, &codex.display().to_string()).found);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_install_reached_through_a_symlink_is_gone_once_its_version_dir_is() {
+        // The shape of a Homebrew cask upgrade: `bin/codex` links into a
+        // versioned directory, and the upgrade deletes that directory.
+        let dir = tempfile::tempdir().unwrap();
+        let version = dir.path().join("0.167.2/bin");
+        fs::create_dir_all(&version).unwrap();
+        write_executable(&version.join("codex"));
+        let link = dir.path().join("codex");
+        std::os::unix::fs::symlink(version.join("codex"), &link).unwrap();
+
+        let installed = install_location(&Host::Native, &link.display().to_string()).unwrap();
+        assert_eq!(installed, fs::canonicalize(version.join("codex")).unwrap());
+        assert!(!install_is_gone(&installed));
+
+        fs::remove_dir_all(dir.path().join("0.167.2")).unwrap();
+        assert!(install_is_gone(&installed));
+    }
+
+    #[test]
+    fn an_install_off_the_native_host_is_never_located() {
+        assert_eq!(
+            install_location(&Host::wsl("Ubuntu"), "/usr/bin/codex"),
+            None
+        );
     }
 
     #[test]

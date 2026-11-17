@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
@@ -36,6 +38,77 @@ pub(crate) struct CodexSession {
 struct MainSession {
     child: Arc<CodexChild>,
     sink: Arc<MainSessionSink>,
+    /// The file the child was spawned from, past symlinks. A package-manager
+    /// upgrade deletes it while the child keeps running, and the child then
+    /// fails to spawn its own helpers (the code-mode host), so its tools break
+    /// with nothing shown in the thread. `None` when it could not be located.
+    installed: Option<PathBuf>,
+    /// When [`Self::installed`] was last looked at; the look is throttled to
+    /// [`INSTALL_CHECK_EVERY`].
+    install_checked_at: Instant,
+    /// Whether the threads that had a turn running when the install went have
+    /// been told why their tools may fail. Once per child.
+    install_gone_warned: bool,
+}
+
+/// How often a request may stat the child's install.
+const INSTALL_CHECK_EVERY: Duration = Duration::from_secs(5);
+
+/// What to do with a live child whose install may have gone.
+#[derive(Debug, PartialEq, Eq)]
+enum InstallAction {
+    Keep,
+    /// Turns are running on it: say why tools may fail and keep it until they
+    /// end, rather than kill their work.
+    Warn,
+    /// Nothing is running on it: replace it with one from the new install.
+    Restart,
+}
+
+fn install_action(gone: bool, turns_running: bool, warned: bool) -> InstallAction {
+    match (gone, turns_running, warned) {
+        (false, _, _) => InstallAction::Keep,
+        (true, false, _) => InstallAction::Restart,
+        (true, true, false) => InstallAction::Warn,
+        (true, true, true) => InstallAction::Keep,
+    }
+}
+
+const INSTALL_GONE_WARNING: &str = "Codex was updated while this turn was running, so its tools \
+    may fail. Pingex restarts Codex when the turn ends.";
+
+impl MainSession {
+    /// Look at the install if it is due, act on a warning here, and report
+    /// whether the caller should replace the child.
+    fn must_restart_for_install(&mut self) -> bool {
+        let Some(installed) = &self.installed else {
+            return false;
+        };
+        if self.install_checked_at.elapsed() < INSTALL_CHECK_EVERY {
+            return false;
+        }
+        self.install_checked_at = Instant::now();
+        let gone = crate::codex::binary::install_is_gone(installed);
+        let running = if gone {
+            self.sink.journal.open_threads()
+        } else {
+            Vec::new()
+        };
+        match install_action(gone, !running.is_empty(), self.install_gone_warned) {
+            InstallAction::Keep => false,
+            InstallAction::Restart => true,
+            InstallAction::Warn => {
+                self.install_gone_warned = true;
+                for thread_id in running {
+                    self.sink.emit(
+                        "warning",
+                        &json!({"threadId": thread_id, "message": INSTALL_GONE_WARNING}),
+                    );
+                }
+                false
+            }
+        }
+    }
 }
 
 /// What the app does with everything the main app-server child says: journal
@@ -103,6 +176,15 @@ impl MainSessionSink {
 }
 
 impl MainSessionSink {
+    /// Forward a notification to the frontend, tagged with this child's home.
+    fn emit(&self, method: &str, params: &Value) {
+        let _ = CodexEvent {
+            codex_home: self.home_key.clone(),
+            event: CodexNotification::decode(method, params),
+        }
+        .emit(&self.app);
+    }
+
     /// Codex stops waiting on a dynamic tool call when it resolves the
     /// request itself or the turn ends; stop the browser work behind it.
     fn cancel_browser_calls(&self, method: &str, params: &Value) {
@@ -140,12 +222,7 @@ impl ChildSink for MainSessionSink {
         }
         self.cancel_browser_calls(method, params);
         let trimmed = crate::codex::journal::trim_live_params(method, params);
-        let params = trimmed.as_ref().unwrap_or(params);
-        let _ = CodexEvent {
-            codex_home: self.home_key.clone(),
-            event: CodexNotification::decode(method, params),
-        }
-        .emit(&self.app);
+        self.emit(method, trimmed.as_ref().unwrap_or(params));
     }
 
     fn on_server_request(&self, child: &Arc<CodexChild>, id: i64, method: &str, params: &Value) {
@@ -234,13 +311,16 @@ async fn spawn_session(
     // sweep run `ps`/login shells (through `wsl.exe` on WSL), so they go to
     // a blocking thread rather than stall an async worker.
     let (host, binary) = (runtime.host.clone(), runtime.codex_binary_str());
-    let program = tauri::async_runtime::spawn_blocking(move || {
+    let (program, installed) = tauri::async_runtime::spawn_blocking(move || {
         let t = crate::util::timing::phase("spawn.kill_orphaned_app_servers");
         crate::codex::child::kill_orphaned_app_servers(std::slice::from_ref(&host));
         drop(t);
         let _t = crate::util::timing::phase("spawn.resolve_binary");
-        host.resolve_binary(&binary)
-            .ok_or_else(|| crate::codex::binary::missing_message_on(&host, &binary))
+        let program = host
+            .resolve_binary(&binary)
+            .ok_or_else(|| crate::codex::binary::missing_message_on(&host, &binary))?;
+        let installed = crate::codex::binary::install_location(&host, &program);
+        Ok::<_, String>((program, installed))
     })
     .await
     .map_err(|error| format!("Could not start Codex: {error}"))??;
@@ -256,7 +336,13 @@ async fn spawn_session(
         sink.clone(),
     )
     .await?;
-    Ok(MainSession { child, sink })
+    Ok(MainSession {
+        child,
+        sink,
+        installed,
+        install_checked_at: Instant::now(),
+        install_gone_warned: false,
+    })
 }
 
 /// Send on the live session, and return the response together with the
@@ -337,9 +423,15 @@ impl CodexSession {
         app: &AppHandle,
     ) -> Result<(Arc<CodexChild>, Arc<MainSessionSink>), String> {
         let mut guard = self.inner.lock().await;
-        if let Some(session) = guard.as_ref() {
+        if let Some(session) = guard.as_mut() {
             if session.child.is_alive() {
-                return Ok((session.child.clone(), session.sink.clone()));
+                if !session.must_restart_for_install() {
+                    return Ok((session.child.clone(), session.sink.clone()));
+                }
+                // Its install was upgraded away and nothing is running on it.
+                // Killing it reaches the frontend as a disconnect, the same
+                // path a binary override takes.
+                session.child.kill();
             }
         }
         let runtime = self.runtime.read().expect("runtime lock poisoned").clone();
@@ -559,6 +651,17 @@ impl CodexSession {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_child_is_replaced_only_once_its_install_is_gone_and_idle() {
+        use InstallAction::*;
+        assert_eq!(install_action(false, false, false), Keep);
+        assert_eq!(install_action(false, true, false), Keep);
+        assert_eq!(install_action(true, false, false), Restart);
+        assert_eq!(install_action(true, false, true), Restart);
+        assert_eq!(install_action(true, true, false), Warn);
+        assert_eq!(install_action(true, true, true), Keep);
+    }
 
     #[test]
     fn unknown_server_requests_are_refused_rather_than_forwarded() {
