@@ -51,7 +51,7 @@ export function rowStatus(server: McpServerSummary, status?: McpServerStatus | n
   if (checking) return "checking";
   if (!server.enabled) return "disabled";
   if (!status) return "untested";
-  if (status.error) return "error";
+  if (status.error || status.toolsError) return "error";
   if (status.authStatus === "notLoggedIn") return "error";
   // Newer Codex builds also report a lifecycle; only its unambiguous states
   // change the verdict so an unknown value keeps today's behaviour.

@@ -32,7 +32,10 @@ pub fn initialize(client_name: &str) -> Request {
             // (0.149+) invites `mode: "openai/form"` elicitations, whose
             // schema `ElicitationCard.svelte` cannot draw. Plain `form` and
             // `url` elicitations arrive without it.
-            "capabilities": {"experimentalApi": true},
+            // `requiredHumanApproval` (0.167+) lets managed `prompt-user`
+            // rules reach the approval card as `humanCommand`; without it
+            // Codex rejects those commands outright. Older builds ignore it.
+            "capabilities": {"experimentalApi": true, "requiredHumanApproval": true},
         }),
     )
 }

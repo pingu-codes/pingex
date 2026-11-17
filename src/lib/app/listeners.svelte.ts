@@ -74,8 +74,9 @@ export function startApp(): void {
     // turn/completed also refreshes the sidebar: a brand-new thread only becomes
     // visible to thread/list once its rollout is persisted, which happens after
     // the thread/started refresh has already run.
-    // project/changed and thread/project/updated come from Codex ≥0.149 when
-    // another client reorganises the projects this sidebar mirrors; the
+    // project/changed and thread/project/updated come from Codex ≥0.149 (and
+    // thread/section/changed from ≥0.167) when another client reorganises the
+    // projects and sections this sidebar mirrors; the
     // archive/delete lifecycle and account/updated are how another client's
     // housekeeping (or a plan change) reaches this window.
     if (
@@ -84,6 +85,7 @@ export function startApp(): void {
       event.method !== "turn/completed" &&
       event.method !== "project/changed" &&
       event.method !== "thread/project/updated" &&
+      event.method !== "thread/section/changed" &&
       event.method !== "thread/archived" &&
       event.method !== "thread/unarchived" &&
       event.method !== "thread/deleted" &&

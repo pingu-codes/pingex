@@ -23,9 +23,10 @@ export type { CodexEvent, CodexServerRequestEvent, UserInputQuestion } from "$li
 export interface Approval {
   requestId: number;
   kind: "command" | "fileChange" | "permissions";
-  /** On a `command` approval: run a command, or send input to one already
-   *  running (Codex ≥0.150; older builds only ever ask to run). */
-  approvalKind?: "command" | "writeStdin";
+  /** On a `command` approval: run a command, send input to one already
+   *  running (Codex ≥0.150; older builds only ever ask to run), or a managed
+   *  checkpoint that needs a person's one-time answer (`humanCommand`, ≥0.167). */
+  approvalKind?: "command" | "writeStdin" | "humanCommand";
   /** The approval's own id on Codex ≥0.150; informational, the reply is
    *  keyed by `requestId`. */
   approvalId?: string | null;
@@ -334,7 +335,8 @@ function onServerRequest(payload: CodexServerRequestEvent) {
         requestId,
         kind: "command",
         // Absent before 0.150, when every approval was for running a command.
-        approvalKind: params.kind === "writeStdin" ? "writeStdin" : "command",
+        approvalKind:
+          params.kind === "writeStdin" ? "writeStdin" : params.kind === "humanCommand" ? "humanCommand" : "command",
         approvalId: params.approvalId ?? null,
         threadId: params.threadId ?? "",
         turnId: params.turnId ?? "",

@@ -610,6 +610,9 @@ export interface McpServerStatus {
   authStatus: McpAuthStatus;
   /** Present when the server failed to start. */
   error?: string | null;
+  /** Set when the server started but listing its tools failed, so `tools` is
+   *  empty for that reason rather than because it has none. */
+  toolsError?: string | null;
   /** Absent on Codex ≤0.149.1. */
   runtimeStatus?: McpServerRuntimeStatus | null;
   /** Set when the server was installed by a plugin (newer Codex only). */
@@ -716,9 +719,10 @@ interface CodexEventOverrides {
 
 interface ServerRequestOverrides {
   /** `kind` arrived in Codex 0.150: `command` runs one, `writeStdin` feeds a
-   *  running one. Absent on 0.149, which only ever asks about commands. */
+   *  running one, and (0.167+) `humanCommand` is a managed checkpoint a
+   *  person must answer. Absent on 0.149, which only ever asks about commands. */
   "item/commandExecution/requestApproval": {
-    kind?: "command" | "writeStdin" | (string & {}) | null;
+    kind?: "command" | "writeStdin" | "humanCommand" | (string & {}) | null;
     approvalId?: string | null;
   };
   "item/fileChange/requestApproval": { changes: FileUpdateChange[] | null };

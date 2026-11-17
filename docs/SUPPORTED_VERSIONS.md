@@ -5,9 +5,9 @@ tiers of the Codex CLI at any time:
 
 | Tier | What it is | Version | Tag / ref | Commit | Date |
 |---|---|---|---|---|---|
-| **Unstable** | Upstream `main`, as mirrored in `../codex-mirror` | `0.0.0` (source builds report the workspace version) | `main` | `86b2eca691445e69d0d88c539ea3d41b515e181a` | 2026-11-03 |
-| **Stable** | The latest tagged release | `0.166.0` | `rust-v0.166.0` | `6ff1e1ca3b30fc8b914720681fcf5fe62e95f856` | 2026-10-29 |
-| **Last stable** | The release before it | `0.165.0` | `rust-v0.165.0` | `360319d8dee62d87e2d59fc0c21805d79519cfed` | 2026-10-27 |
+| **Unstable** | Upstream `main`, as mirrored in `../codex-mirror` | `0.0.0` (source builds report the workspace version) | `main` | `e20ccdfa80361deb81266d3ed6baea9c2cdd5ee1` | 2026-11-17 |
+| **Stable** | The latest tagged release | `0.169.0` | `rust-v0.169.0` | `d32063f96c2dff1dc96af839b3952abb6acfeda4` | 2026-11-12 |
+| **Last stable** | The release before it | `0.168.0` | `rust-v0.168.0` | `9480ec100c3edee9fc69172e8e80a4730444094d` | 2026-11-12 |
 
 Older releases are not tested. They mostly keep working because nothing in
 the app branches on the version (see below), but a release older than *last
@@ -54,7 +54,7 @@ together. Its recorded streams are under `tests/fixtures/protocol/maki/`, and
 
 Gated APIs (one row per `Feature`):
 
-| Feature | API | Last stable 0.165.0 | Stable 0.166.0 | Unstable |
+| Feature | API | Last stable 0.168.0 | Stable 0.169.0 | Unstable |
 |---|---|---|---|---|
 | `REVERT` | `thread/revert` (paginated-history threads only; others are refused per thread) | ✓ | ✓ | ✓ |
 | `QUEUE` | `thread/queue/*` (needs the experimental capability and a queue database) | ✓ | ✓ | ✓ |
@@ -73,7 +73,7 @@ update leaves the running status unchanged and applies the choice next turn.
 Payload additions the app reads when present (no gating needed — the field is
 simply absent on older tiers):
 
-| Field / notification | Where it shows | 0.165.0 | 0.166.0 | Unstable | Live-tested |
+| Field / notification | Where it shows | 0.168.0 | 0.169.0 | Unstable | Live-tested |
 |---|---|---|---|---|---|
 | `item/commandExecution/requestApproval.kind` (`command` \| `writeStdin`) | approval card title | ✓ | ✓ | ✓ | `command` only |
 | `McpServerStatus.runtimeStatus` | Integrations row | ✓ | ✓ | ✓ | ✓ |
@@ -83,6 +83,9 @@ simply absent on older tiers):
 | `functionCallOutput` item | transcript work item | ✓ | ✓ | ✓ | unit only |
 | `thread/start.dynamicTools` (namespace specs, `deferLoading`) + `item/tool/call` → `contentItems`/`success`; `dynamicToolCall` item | browser use (`src-tauri/src/browser`), browser action rows | ✓ | ✓ | ✓ | headless Chrome; not against live Codex |
 | `thread/{archived,unarchived,deleted,closed}`, `thread/goal/cleared`, `skills/changed`, `account/updated` | sidebar / thread view refresh | ✓ | ✓ | ✓ | ✓ |
+| `thread/section/changed` | sidebar refresh when another client moves a thread between sections | ✓ | ✓ | ✓ | unit only |
+| `initialize.capabilities.requiredHumanApproval` → approval `kind: "humanCommand"` | approval card ("A policy requires your approval…", one-time answers only) | ✓ | ✓ | ✓ | unit only (needs a managed `prompt-user` rule) |
+| `McpServerStatus.toolsError` | Integrations row error line and red dot | ✓ | ✓ | ✓ | unit only |
 
 Behaviour changes the app had to follow:
 
@@ -116,7 +119,10 @@ login/Bedrock flows, environments and the Windows sandbox, raw response events,
 `thread/start`), `thread/attachment/*`, `rollout/compress`,
 `account/gatewayOAuth/*`, per-thread plugin denylists (`disabledPluginIds`),
 uploaded-file image inputs (`UserInput.image.fileId`; such a user image does
-not render).
+not render), `thread/prepareApprovedPlan` (it injects the plan into a fresh
+thread as hidden tool output and returns only "Implement the plan.", so the
+implementation thread would no longer show the plan it was given; "Clear
+context & implement" keeps `freshPlanPrompt`).
 
 Protocol added since 0.153 that the app does not read yet:
 
@@ -201,7 +207,7 @@ Protocol added since 0.153 that the app does not read yet:
   `gcp` model-provider account type; `thread/sample` responses carry
   `threadSource`. `HookRunSummary.sourcePath` and plugin paths changed Rust
   path type but still serialise as strings.
-- 0.166.x (stable and unstable): `ThreadItem.{startedAtMs,completedAtMs}` on
+- 0.166.x (every tier): `ThreadItem.{startedAtMs,completedAtMs}` on
   every item (flat on the wire; previously only on `item/started`/`item/completed`
   and `thread/items/list`); `Account.chatgpt.workspaceName`; experimental
   `accountSession/{list,switch}` (multi-account switching) and
@@ -214,14 +220,42 @@ Protocol added since 0.153 that the app does not read yet:
   `ProcessExitedNotification.outputDrainTimedOut`; `ConfigRequirements.otel`.
   `review/start` no longer accepts `delivery: "detached"` (the app never sends
   `delivery`).
-- Unstable only: experimental `initialize` capability `requiredHumanApproval`
-  and approval kind `humanCommand`; `modelProvider/list` and
-  `modelProvider/config/write` (provider summaries and OpenAI / custom gateway /
-  Bedrock / GCP settings); `thread/section/changed` (a thread moved between
-  sections; a candidate for the sidebar); experimental `thread/guardianReview`;
+- 0.167–0.168.x (every tier; 0.167.1 and 0.167.2 changed no protocol;
+  `thread/section/changed` and `humanCommand` are now read, see above):
+  `modelProvider/list` and `modelProvider/config/write` (provider summaries
+  and OpenAI / custom gateway / Bedrock / GCP settings); experimental
+  `thread/guardianReview`;
   `item/completed.contentTokenCount`; `Config.clientSearchProvider`;
   `OtelRequirements.logSseDeltas`; `thread/list.currentAccountOnly` and
-  `thread/search.currentAccountOnly`.
+  `thread/search.currentAccountOnly`; `UserInput.audio.fileId`;
+  `thread/sample.interruptOnCancel`; `mcpServer/resource/read._meta`;
+  experimental `thread/items/list.deferOutput.commandExecution` with
+  `ThreadItemEntry.outputDeferred` (fetch the full item with
+  `thread/items/read`).
+- 0.169.x (stable and unstable): experimental `thread/prepareApprovedPlan`
+  (the first prompt of a fresh thread that implements an approved plan);
+  `account/securitySetup/read` (an optional security reminder notice);
+  `account/gatewayOAuth/{read,login}` take `modelProvider` and offer a device
+  code flow (`supportsDeviceAuth`, `deviceAuth`, `prompt.{verificationUrl,userCode}`,
+  `account/gatewayOAuth/changed.loginId`); `account/read.userId`;
+  `model/list.modelProvider`; experimental `environments` on
+  `thread/settings/update`, `ThreadSettings` and `turn/settings/update`;
+  experimental `Thread.attachedToThreadId` and `includeAttachedThreads` on
+  `thread/list` / `thread/search`; `responsesapiClientMetadata` on queued
+  submissions; `thread/sample.allowInProgressTurn`; `thread/items/list.deferOutput.mcpToolCall`;
+  `AgentMessage.moderation`; `CodexErrorInfo` `inferenceHookDenied`.
+- Unstable only: `modelProvider/default/set`; experimental
+  `thread/realtime/list` (paged realtime history) with new realtime item
+  content (`frame`, `turnInputAccepted`, `sessionEndInputSaved`) and
+  `observedAtMs`; `thread/list.includedThreadIds`; `environmentId` across the
+  MCP status, tool-call, resource, OAuth and elicitation payloads;
+  `userVerification/verify.biometricType`; `thread/readState/changed` now
+  reaches every experimental client. Removed: the experimental
+  `currentTime/read` server request (the app still answers it for the
+  released tiers) and `Project.position` (the app never read it).
+  `AgentMessage.moderation.display` changed shape from 0.169's
+  (`{action, blockType, …}`) to a `mode`-tagged union, so the app reads
+  neither yet.
 
 ## Bumping a tier
 

@@ -81,6 +81,18 @@ describe("ApprovalCard", () => {
     expect(screen.getByLabelText("input")).toBeInTheDocument();
   });
 
+  // Codex ≥0.167 sends managed-policy checkpoints as `humanCommand`; they take
+  // a one-time answer only.
+  it("offers only a one-time answer on a policy checkpoint", async () => {
+    const user = userEvent.setup();
+    render(ApprovalCard, { approval: { ...approval, approvalKind: "humanCommand" } });
+
+    expect(screen.getByText("A policy requires your approval to run this command")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow for session" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Allow$/ }));
+    expect(mocks.respondApproval).toHaveBeenCalledWith(42, "accept");
+  });
+
   describe("permission requests", () => {
     const permissions: Approval = {
       requestId: 7,

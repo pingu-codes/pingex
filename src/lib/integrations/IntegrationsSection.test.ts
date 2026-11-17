@@ -232,6 +232,16 @@ describe("IntegrationsSection", () => {
     expect(setIntegrationEnabled).toHaveBeenLastCalledWith("mcp", "github", null, "/repo");
   });
 
+  it("says why a running server lists no tools", async () => {
+    listMcpServerStatus.mockResolvedValue({
+      ...statuses(),
+      linear: { ...statuses().linear, authStatus: "unsupported", toolsError: "tools/list timed out" },
+    });
+    render(IntegrationsSection);
+
+    expect(await screen.findByText("Couldn't list its tools: tools/list timed out")).toBeInTheDocument();
+  });
+
   it("refreshes inventory and preserves rows when discovery fails", async () => {
     const user = userEvent.setup();
     render(IntegrationsSection);

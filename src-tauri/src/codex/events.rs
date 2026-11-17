@@ -42,6 +42,10 @@ pub(crate) enum CodexNotification {
     ThreadNameUpdated(ThreadNameUpdatedParams),
     #[serde(rename = "thread/project/updated")]
     ThreadProjectUpdated(ThreadProjectUpdatedParams),
+    /// A thread moved into, within or out of a sidebar section (0.167+);
+    /// `sectionId` is null when it left every section.
+    #[serde(rename = "thread/section/changed")]
+    ThreadSectionChanged(ThreadSectionChangedParams),
     #[serde(rename = "thread/goal/updated")]
     ThreadGoalUpdated(ThreadGoalUpdatedParams),
     #[serde(rename = "thread/tokenUsage/updated")]
@@ -183,6 +187,7 @@ const KNOWN_METHODS: &[&str] = &[
     "thread/status/changed",
     "thread/name/updated",
     "thread/project/updated",
+    "thread/section/changed",
     "thread/goal/updated",
     "thread/tokenUsage/updated",
     "thread/settings/updated",
@@ -262,6 +267,7 @@ params!(ThreadStartedParams { #[specta(type = Json)] thread: Option<Json> });
 params!(ThreadStatusChangedParams { thread_id: Option<String>, #[specta(type = Json)] status: Option<Json> });
 params!(ThreadNameUpdatedParams { thread_id: Option<String>, thread_name: Option<String> });
 params!(ThreadProjectUpdatedParams { thread_id: Option<String>, project_id: Option<String> });
+params!(ThreadSectionChangedParams { thread_id: Option<String>, section_id: Option<String> });
 params!(ThreadGoalUpdatedParams { thread_id: Option<String>, turn_id: Option<String>, #[specta(type = Json)] goal: Option<Json> });
 params!(ThreadTokenUsageUpdatedParams { thread_id: Option<String>, turn_id: Option<String>, #[specta(type = Json)] token_usage: Option<Json> });
 params!(ThreadSettingsUpdatedParams { thread_id: Option<String>, #[specta(type = Json)] thread_settings: Option<Json> });
@@ -400,7 +406,8 @@ params!(CommandApprovalParams {
     command: Option<String>,
     cwd: Option<String>,
     reason: Option<String>,
-    /// `command` (run it) or `writeStdin` (send input to a running one);
+    /// `command` (run it), `writeStdin` (send input to a running one) or
+    /// `humanCommand` (0.167+: a managed checkpoint a person must answer);
     /// absent before Codex 0.150. Kept a plain string so an unfamiliar kind
     /// still reaches the user instead of degrading the request to Unknown.
     kind: Option<String>,
@@ -529,6 +536,10 @@ mod tests {
         round_trips(
             "thread/project/updated",
             json!({"threadId": "t", "projectId": "p"}),
+        );
+        round_trips(
+            "thread/section/changed",
+            json!({"threadId": "t", "sectionId": "s"}),
         );
         round_trips(
             "thread/goal/updated",

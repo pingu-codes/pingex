@@ -123,10 +123,22 @@ describe("serverRequest/resolved", () => {
       method: "item/commandExecution/requestApproval",
       params: { threadId: "t", turnId: "turn-1", itemId: "i2", command: "ls" },
     });
+    previewEmitServerRequest({
+      requestId: 10,
+      method: "item/commandExecution/requestApproval",
+      params: { threadId: "t", turnId: "turn-1", itemId: "i3", command: "deploy", kind: "humanCommand" },
+    });
+    previewEmitServerRequest({
+      requestId: 11,
+      method: "item/commandExecution/requestApproval",
+      params: { threadId: "t", turnId: "turn-1", itemId: "i4", command: "ls", kind: "somethingNewer" },
+    });
 
     expect(approvals.list.map((a) => [a.requestId, a.approvalKind, a.approvalId])).toEqual([
       [8, "writeStdin", "cb"],
       [9, "command", null],
+      [10, "humanCommand", null],
+      [11, "command", null],
     ]);
   });
 

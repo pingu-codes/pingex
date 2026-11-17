@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /**
  * Fails when `docs/SUPPORTED_VERSIONS.md` has drifted from the mirror or from
@@ -10,7 +11,15 @@ import { readFileSync } from "node:fs";
  * The mirror is read as it is; run `git fetch --tags` there first when
  * checking for a new release.
  */
-const MIRROR = new URL("../../codex-mirror/", import.meta.url).pathname;
+// The mirror sits next to the main checkout; a worktree finds that through
+// its common git directory.
+const MAIN_CHECKOUT = dirname(
+  execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd: new URL(".", import.meta.url).pathname,
+    encoding: "utf8",
+  }).trim(),
+);
+const MIRROR = join(MAIN_CHECKOUT, "../codex-mirror/");
 const DOC = new URL("../docs/SUPPORTED_VERSIONS.md", import.meta.url).pathname;
 const CONSTANTS = new URL("../src/lib/app/codexVersion.svelte.ts", import.meta.url).pathname;
 

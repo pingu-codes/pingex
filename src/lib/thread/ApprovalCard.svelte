@@ -20,6 +20,9 @@
   /** A `writeStdin` approval (Codex ≥0.150) asks to feed a running command,
    *  not start one; the payload is the input, not a command line. */
   const stdin = $derived(approval.kind === "command" && approval.approvalKind === "writeStdin");
+  /** A `humanCommand` approval (Codex ≥0.167) is a checkpoint set by managed
+   *  policy: it takes a one-time answer, so "Allow for session" isn't offered. */
+  const checkpoint = $derived(approval.kind === "command" && approval.approvalKind === "humanCommand");
   const HARNESS_TITLES = {
     command: "wants to run a command",
     fileChange: "wants to edit files",
@@ -31,7 +34,9 @@
       ? `${harnessName(approval.harness)} ${HARNESS_TITLES[approval.kind]}${approval.kind === "permissions" && approval.title ? `: ${approval.title}` : ""}`
       : stdin
         ? "Codex wants to send input to the running command"
-        : TITLES[approval.kind],
+        : checkpoint
+          ? "A policy requires your approval to run this command"
+          : TITLES[approval.kind],
   );
 
   /**
@@ -111,9 +116,11 @@
       <button onclick={() => decide("accept")} disabled={action.busy} class="btn btn-sm preset-filled-primary-500">
         Allow
       </button>
-      <button onclick={() => decide("acceptForSession")} disabled={action.busy} class="btn btn-sm preset-tonal">
-        Allow for session
-      </button>
+      {#if !checkpoint}
+        <button onclick={() => decide("acceptForSession")} disabled={action.busy} class="btn btn-sm preset-tonal">
+          Allow for session
+        </button>
+      {/if}
       <button onclick={() => decide("decline")} disabled={action.busy} class="btn btn-sm preset-tonal">Decline</button>
     {/if}
   </div>

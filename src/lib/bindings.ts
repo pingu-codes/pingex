@@ -1372,7 +1372,12 @@ export type CodexEvent = {
 } & CodexNotification;
 
 /**  A notification from the app-server, tagged by its JSON-RPC method. */
-export type CodexNotification = { method: "thread/started"; params: ThreadStartedParams } | { method: "thread/status/changed"; params: ThreadStatusChangedParams } | { method: "thread/name/updated"; params: ThreadNameUpdatedParams } | { method: "thread/project/updated"; params: ThreadProjectUpdatedParams } | { method: "thread/goal/updated"; params: ThreadGoalUpdatedParams } | { method: "thread/tokenUsage/updated"; params: ThreadTokenUsageUpdatedParams } | { method: "thread/settings/updated"; params: ThreadSettingsUpdatedParams } | { method: "thread/queue/changed"; params: ThreadParams } | { method: "thread/reverted"; params: ThreadParams } | { method: "thread/compacted"; params: ThreadTurnParams } | 
+export type CodexNotification = { method: "thread/started"; params: ThreadStartedParams } | { method: "thread/status/changed"; params: ThreadStatusChangedParams } | { method: "thread/name/updated"; params: ThreadNameUpdatedParams } | { method: "thread/project/updated"; params: ThreadProjectUpdatedParams } | 
+/**
+ *  A thread moved into, within or out of a sidebar section (0.167+);
+ *  `sectionId` is null when it left every section.
+ */
+{ method: "thread/section/changed"; params: ThreadSectionChangedParams } | { method: "thread/goal/updated"; params: ThreadGoalUpdatedParams } | { method: "thread/tokenUsage/updated"; params: ThreadTokenUsageUpdatedParams } | { method: "thread/settings/updated"; params: ThreadSettingsUpdatedParams } | { method: "thread/queue/changed"; params: ThreadParams } | { method: "thread/reverted"; params: ThreadParams } | { method: "thread/compacted"; params: ThreadTurnParams } | 
 /**
  *  App-emitted, never by Codex: a harness moved the thread between plan
  *  and default mode on its own.
@@ -1403,7 +1408,8 @@ export type CommandApprovalParams = {
 	cwd?: string | null,
 	reason?: string | null,
 	/**
-	 *  `command` (run it) or `writeStdin` (send input to a running one);
+	 *  `command` (run it), `writeStdin` (send input to a running one) or
+	 *  `humanCommand` (0.167+: a managed checkpoint a person must answer);
 	 *  absent before Codex 0.150. Kept a plain string so an unfamiliar kind
 	 *  still reaches the user instead of degrading the request to Unknown.
 	 */
@@ -3591,6 +3597,11 @@ export type ThreadSection = {
 	name: string,
 	icon: string | null,
 	color: string | null,
+};
+
+export type ThreadSectionChangedParams = {
+	threadId?: string | null,
+	sectionId?: string | null,
 };
 
 export type ThreadSettingsUpdatedParams = {

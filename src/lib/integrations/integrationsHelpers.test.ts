@@ -66,6 +66,7 @@ describe("rowStatus", () => {
 
   it("prefers Codex's live view over the config's enabled flag", () => {
     expect(rowStatus(server({ enabled: true }), status({ error: "exited early" }))).toBe("error");
+    expect(rowStatus(server({ enabled: true }), status({ toolsError: "tools/list timed out" }))).toBe("error");
   });
 
   it("treats a server awaiting sign-in as an error, not as healthy", () => {

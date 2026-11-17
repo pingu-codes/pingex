@@ -137,6 +137,11 @@
         <X size={12} class="mt-0.5 shrink-0" />
         <span>{live.error}</span>
       </div>
+    {:else if live?.toolsError}
+      <div class="mt-2 flex items-start gap-1.5 text-[11px] text-error-500">
+        <X size={12} class="mt-0.5 shrink-0" />
+        <span>Couldn't list its tools: {live.toolsError}</span>
+      </div>
     {/if}
     {#if auth === "signIn"}
       <div class="mt-2 text-[11px] text-warning-600-400">
