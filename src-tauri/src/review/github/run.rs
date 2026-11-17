@@ -341,7 +341,9 @@ mod tests {
         assert_eq!(
             redact_gh_error(
                 "fallback",
-                &refused(r#"{"message":"Validation Failed","errors":[{"code":"custom","message":"Line must be part of the diff"}]}"#)
+                &refused(
+                    r#"{"message":"Validation Failed","errors":[{"code":"custom","message":"Line must be part of the diff"}]}"#
+                )
             ),
             "fallback: Line must be part of the diff"
         );
@@ -349,6 +351,9 @@ mod tests {
             redact_gh_error("fallback", &refused(r#"{"message":"Validation Failed"}"#)),
             "fallback: Validation Failed"
         );
-        assert_eq!(redact_gh_error("fallback", &refused("not json")), "fallback");
+        assert_eq!(
+            redact_gh_error("fallback", &refused("not json")),
+            "fallback"
+        );
     }
 }

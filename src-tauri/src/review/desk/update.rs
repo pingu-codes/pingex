@@ -37,15 +37,13 @@ impl ReviewDesk {
         }
         let target = self.target_for(number).await?;
         let (dir, head) = (row.path.clone(), target.head_sha.clone());
-        let before = self
+        let (before, head) = self
             .blocking("Fetching the pull request failed", move |desk| {
-                desk.ensure_commit(number, &head)?;
-                git::head_of(&desk.host, Path::new(&dir))
+                let head = desk.ensure_commit(number, &head)?;
+                Ok((git::head_of(&desk.host, Path::new(&dir))?, head))
             })
             .await?;
-        let checkout = self
-            .synced(row, Some(&target.head_sha), Move::Explicit)
-            .await?;
+        let checkout = self.synced(row, Some(&head), Move::Explicit).await?;
         let moved = match (before, checkout.head_sha.clone()) {
             (Some(from), Some(to)) if from != to => {
                 let branch = checkout

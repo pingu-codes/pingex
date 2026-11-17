@@ -99,6 +99,39 @@ impl Fixture {
         sha
     }
 
+    /// Rewrite PR `number`'s head commit on GitHub only, as its author
+    /// amending and force-pushing: the new head is made in the remote, so this
+    /// clone has never seen it, and nothing there refers to the old one.
+    /// Returns the new head.
+    pub(super) fn github_force_pushes(&self, number: u32, branch: &str) -> String {
+        let remote = &self.repo.remote;
+        let tip = self
+            .repo
+            .git_in(remote, &["rev-parse", &format!("refs/heads/{branch}")]);
+        let tree = self
+            .repo
+            .git_in(remote, &["rev-parse", &format!("{tip}^{{tree}}")]);
+        let parent = self.repo.git_in(remote, &["rev-parse", &format!("{tip}^")]);
+        let sha = self.repo.git_in(
+            remote,
+            &[
+                "commit-tree",
+                &tree,
+                "-p",
+                &parent,
+                "-m",
+                &format!("amended {tip}"),
+            ],
+        );
+        for refname in [
+            format!("refs/heads/{branch}"),
+            format!("refs/pull/{number}/head"),
+        ] {
+            self.repo.git_in(remote, &["update-ref", &refname, &sha]);
+        }
+        sha
+    }
+
     /// List `pr` on the fake GitHub as it is now, e.g. at a new head.
     pub(super) fn relist(&self, pr: &InboxPr) {
         self.github.put_pr(pr.clone());

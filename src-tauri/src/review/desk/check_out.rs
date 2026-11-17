@@ -301,19 +301,13 @@ impl ReviewDesk {
         }
         let path = self.new_worktree_path(&branch).await?;
         let (moving_path, moving_branch, moving) = (path.clone(), branch.clone(), target.clone());
-        let new_branch = self
+        let (new_branch, head) = self
             .blocking("Creating the worktree failed", move |desk| {
-                desk.ensure_commit(moving.number, &moving.head_sha)?;
+                let head = desk.ensure_commit(moving.number, &moving.head_sha)?;
                 let new_branch = git::branch_tip(&desk.host, desk.dir(), &moving_branch)?.is_none();
-                git::add_pr_worktree(
-                    &desk.host,
-                    desk.dir(),
-                    &moving_path,
-                    &moving_branch,
-                    &moving.head_sha,
-                )?;
+                git::add_pr_worktree(&desk.host, desk.dir(), &moving_path, &moving_branch, &head)?;
                 if is_managed_branch(&moving_branch, moving.number) {
-                    return Ok(new_branch);
+                    return Ok((new_branch, head));
                 }
                 let tracked =
                     objects::remote_for_slug(&desk.host, desk.dir(), &desk.github.repo()?)
@@ -330,7 +324,7 @@ impl ReviewDesk {
                     desk.undo_add(&moving_path, new_branch.then_some(moving_branch.as_str()));
                     return Err(error);
                 }
-                Ok(new_branch)
+                Ok((new_branch, head))
             })
             .await?;
         let setup_command = storage::read_repository_settings(&self.database, &key)
@@ -338,7 +332,7 @@ impl ReviewDesk {
             .setup_command;
         let row = StoredCheckout {
             setup_done: setup_command.is_none(),
-            ..StoredCheckout::new(target.number, &path, &branch, &target.head_sha)
+            ..StoredCheckout::new(target.number, &path, &branch, &head)
         };
         let made_branch = new_branch.then(|| branch.clone());
         self.write_rows_or_undo(std::slice::from_ref(&row), &path, made_branch)
@@ -491,23 +485,26 @@ impl ReviewDesk {
         }
     }
 
-    /// Make sure PR `number`'s head commit `sha` is in the repository,
-    /// fetching its ref. Takes the repository's lock, so never call it
-    /// holding that.
-    pub(super) fn ensure_commit(&self, number: i64, sha: &str) -> Result<(), String> {
+    /// PR `number`'s head commit, in the repository: `sha` when it is here
+    /// or fetching the PR's ref brings it, else the head that fetch brought.
+    /// A PR force-pushed since the inbox synced has a head no fetch can
+    /// bring, and GitHub's head now is the one to use, as `ensure_base` does
+    /// for a base. Takes the repository's lock, so never call it holding that.
+    pub(super) fn ensure_commit(&self, number: i64, sha: &str) -> Result<String, String> {
         if git::has_commit(&self.host, self.dir(), sha)? {
-            return Ok(());
+            return Ok(sha.to_string());
         }
         let number = super::pr_number(number)?;
         let slug = self.github.repo()?;
         let remote = objects::remote_for_slug(&self.host, self.dir(), &slug)?
             .ok_or_else(|| format!("No remote in this repository points at {slug}"))?;
-        objects::fetch_pr_heads(&self.host, self.dir(), &remote, &[number])?;
+        let fetched = objects::fetch_pr_heads(&self.host, self.dir(), &remote, &[number])?
+            .into_iter()
+            .find_map(|head| head.sha);
         if git::has_commit(&self.host, self.dir(), sha)? {
-            Ok(())
-        } else {
-            Err("The pull request's head commit could not be fetched".to_string())
+            return Ok(sha.to_string());
         }
+        fetched.ok_or_else(|| format!("GitHub has no head for #{number} on {remote}"))
     }
 
     /// Bring `row`'s worktree level with the PR head `sha` by fast-forwarding,
@@ -529,9 +526,9 @@ impl ReviewDesk {
         {
             return Ok(());
         }
-        self.ensure_commit(row.pr_number, sha)?;
-        if objects::is_ancestor(&self.host, dir, &head, sha)? {
-            git::fast_forward(&self.host, self.dir(), dir, sha)?;
+        let sha = self.ensure_commit(row.pr_number, sha)?;
+        if head != sha && objects::is_ancestor(&self.host, dir, &head, &sha)? {
+            git::fast_forward(&self.host, self.dir(), dir, &sha)?;
         }
         Ok(())
     }
@@ -625,9 +622,9 @@ impl ReviewDesk {
                 (true, None) => return Err(format!("{moving_branch} is not in this repository")),
             };
             // Fetching takes the repository's lock itself, so it comes first.
-            if let Some(head) = &head {
-                desk.ensure_commit(number, head)?;
-            }
+            let head = head
+                .map(|head| desk.ensure_commit(number, &head))
+                .transpose()?;
             stack_git::locked(&desk.host, desk.dir(), || {
                 if let Some(head) = &head {
                     if stack_git::branch_tip(&desk.host, desk.dir(), &moving_branch)?.is_none() {
@@ -957,6 +954,60 @@ mod tests {
         assert_eq!(checkout.git_branch.as_deref(), Some("pr/16"));
         assert_eq!(fixture.repo.git(&["rev-parse", "main"]), local_main);
         assert_eq!(fixture.repo.git(&["branch", "--show-current"]), "main");
+    }
+
+    #[tokio::test]
+    async fn a_pr_force_pushed_since_the_inbox_synced_checks_out_at_its_new_head() {
+        let Some(fixture) = fixture().await else {
+            return;
+        };
+        let pr = fixture.open_pr(7, "feature", "src/lib.rs");
+        let synced = fixture.github_force_pushes(7, "feature");
+        fixture.relist(&InboxPr {
+            head_sha: synced.clone(),
+            ..pr
+        });
+        fixture.desk.sync_inbox().await.unwrap();
+        // Force-pushed again before the next sync: the head the inbox has is
+        // on GitHub no more, so no fetch can bring it.
+        let head = fixture.github_force_pushes(7, "feature");
+
+        let outcome = fixture.desk.check_out(7).await.unwrap();
+
+        let CheckOutOutcome::CheckedOut { checkout, .. } = outcome else {
+            panic!("checked out");
+        };
+        assert_eq!(
+            git_in(&fixture, &checkout.path, &["rev-parse", "HEAD"]),
+            head
+        );
+        let row = storage::read_checkout(&fixture.desk.database, &fixture.desk.repo_key(), 7)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.head_sha.as_deref(), Some(head.as_str()));
+    }
+
+    #[tokio::test]
+    async fn a_pr_github_has_no_head_for_says_so() {
+        let Some(fixture) = fixture().await else {
+            return;
+        };
+        let pr = fixture.open_pr(8, "feature", "src/lib.rs");
+        let synced = fixture.github_force_pushes(8, "feature");
+        fixture.relist(&InboxPr {
+            head_sha: synced,
+            ..pr
+        });
+        fixture.desk.sync_inbox().await.unwrap();
+        fixture.repo.git_in(
+            &fixture.repo.remote,
+            &["update-ref", "-d", "refs/pull/8/head"],
+        );
+
+        let error = fixture.desk.check_out(8).await.unwrap_err();
+
+        assert!(error.contains("GitHub has no head for #8"), "{error}");
     }
 
     #[tokio::test]
