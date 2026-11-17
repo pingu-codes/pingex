@@ -248,13 +248,16 @@ export function prefetch<N extends ReadName>(name: N, ...args: ReadArgs<N>): voi
   void fetchQuery(name, ...args).catch(() => {});
 }
 
-/** Put a mutation's own answer in the cache, as if it had been read. */
+/** Put a mutation's own answer in the cache, as if it had been read. A read
+ *  already in flight may predate the mutation, so it is read again once it
+ *  settles rather than trusted. */
 export function setQueryValue<N extends ReadName>(name: N, args: ReadArgs<N>, value: ReadResult<N>): void {
   const entry = entryFor(name, args);
   entry.value = value;
   entry.error = null;
   entry.fetchedAt = Date.now();
   entry.stale = false;
+  if (entry.inflight) entry.rerun = true;
 }
 
 export interface QueryHandle<T> {

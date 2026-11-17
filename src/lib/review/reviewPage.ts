@@ -78,6 +78,21 @@ export function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
+/** The same threads in order, each with the same comments and resolved
+ *  state. `commentThreads` builds new thread objects on every read, but a
+ *  thread's other fields come from its comments, so this is equality. */
+export function sameThreads(a: readonly CommentThread[], b: readonly CommentThread[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((thread, index) => {
+      const other = b[index];
+      return (
+        thread.key === other.key && thread.resolved === other.resolved && sameItems(thread.comments, other.comments)
+      );
+    })
+  );
+}
+
 /** Same keys with the same values. */
 export function sameFields<T extends object>(a: T, b: T): boolean {
   const keys = Object.keys(a) as (keyof T)[];

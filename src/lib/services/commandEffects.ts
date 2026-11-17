@@ -43,6 +43,10 @@ const GIT: CommandEffect = { changes: ["git"] };
 const GITHUB: CommandEffect = { changes: ["github"] };
 /** A GitHub write the inbox shows, so it resyncs after one. */
 const INBOX: CommandEffect = { changes: ["github", "inbox"] };
+/** A GitHub write that touches nothing else the app reads but the inbox's
+ *  counts: the page that made it patches its own PR detail
+ *  (`PrUnderReview.setThreadResolved`), so nothing re-reads the PR. */
+const INBOX_ONLY: CommandEffect = { changes: ["inbox"] };
 const PROFILE: CommandEffect = { changes: ["profile"] };
 
 export const EFFECTS: Record<AnnouncedCommand, CommandEffect> = {
@@ -127,12 +131,12 @@ export const EFFECTS: Record<AnnouncedCommand, CommandEffect> = {
   reviewReopen: INBOX,
   reviewReorderStack: INBOX,
   reviewReply: INBOX,
-  reviewResolveThread: INBOX,
+  reviewResolveThread: INBOX_ONLY,
   reviewRetarget: INBOX,
   reviewSetReviewers: INBOX,
   reviewSplitBranch: INBOX,
   reviewSubmitPendingReview: INBOX,
-  reviewUnresolveThread: INBOX,
+  reviewUnresolveThread: INBOX_ONLY,
   // GitHub answers at once and merges the base in afterwards.
   reviewUpdateBranch: INBOX,
   reviewAbortRestack: GITHUB,

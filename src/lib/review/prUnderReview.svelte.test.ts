@@ -21,6 +21,8 @@ vi.mock("$lib/services/homeRouting", () => ({
     reviewMarkSeen: vi.fn(),
     reviewFile: vi.fn(),
     reviewReply: vi.fn(),
+    reviewResolveThread: vi.fn(),
+    reviewUnresolveThread: vi.fn(),
   },
 }));
 
@@ -339,6 +341,52 @@ describe("writes and reads by SHA", () => {
     expect(await review.write(() => commands.reviewReply(REPO, PR, 10, "Thanks"))).toBe(true);
     expect(mocked.reviewPrDetail).toHaveBeenCalledOnce();
     expect(order(mocked.reviewReply)[0]).toBeLessThan(order(mocked.reviewPrDetail)[0]);
+  });
+
+  it("resolves a thread in the PR on show without re-reading it", async () => {
+    const comment = (id: number, threadId: string) => ({ id, threadId, isResolved: false, path: "src/a.ts" });
+    mocked.reviewPrDetail.mockResolvedValue({
+      ...detailAt("head1"),
+      comments: [comment(1, "T1"), comment(2, "T2")],
+    } as unknown as PrDetail);
+    const running = deferred<null>();
+    mocked.reviewResolveThread.mockReturnValue(running.promise);
+    const { review } = open();
+    await vi.waitFor(() => expect(review.detail).not.toBeNull());
+    const before = review.detail!;
+    mocked.reviewPrDetail.mockClear();
+
+    const resolving = review.setThreadResolved("T1", true, "thread:T1");
+    expect(review.isBusy("thread:T1")).toBe(true);
+    running.resolve(null);
+    expect(await resolving).toBe(true);
+
+    expect(mocked.reviewResolveThread).toHaveBeenCalledWith(REPO, "T1");
+    expect(mocked.reviewPrDetail).not.toHaveBeenCalled();
+    const after = review.detail!;
+    expect(after.comments.map((c) => c.isResolved)).toEqual([true, false]);
+    expect(after.files).toBe(before.files);
+    expect(after.comments[1]).toBe(before.comments[1]);
+    expect(review.isBusy("thread:T1")).toBe(false);
+
+    mocked.reviewUnresolveThread.mockResolvedValue(null);
+    expect(await review.setThreadResolved("T1", false)).toBe(true);
+    expect(review.detail!.comments[0].isResolved).toBe(false);
+  });
+
+  it("leaves the thread as it was when GitHub refuses the resolve", async () => {
+    mocked.reviewPrDetail.mockResolvedValue({
+      ...detailAt("head1"),
+      comments: [{ id: 1, threadId: "T1", isResolved: false, path: "src/a.ts" }],
+    } as unknown as PrDetail);
+    mocked.reviewResolveThread.mockRejectedValue("not allowed");
+    const { review } = open();
+    await vi.waitFor(() => expect(review.detail).not.toBeNull());
+    const before = review.detail;
+
+    expect(await review.setThreadResolved("T1", true)).toBe(false);
+    expect(review.detail).toBe(before);
+    expect(review.error).toContain("not allowed");
   });
 
   it("keys a write, so two threads' writes run side by side and each says it is busy", async () => {

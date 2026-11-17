@@ -26,7 +26,7 @@ import { SvelteSet } from "svelte/reactivity";
 import type { PendingReviewStore } from "$lib/review/pendingReview.svelte";
 import { fileBlob, prPlace } from "$lib/review/reviewPage";
 import { commands } from "$lib/services/homeRouting";
-import { type QueryHandle, query } from "$lib/services/queryCache.svelte";
+import { type QueryHandle, query, setQueryValue } from "$lib/services/queryCache.svelte";
 import type { ChangesSince, PendingEntry, PrDetail, PrFile, PrFileContents } from "$lib/types";
 import { submitState } from "$lib/utils/actionState.svelte";
 import { errorMessage } from "$lib/utils/errors";
@@ -256,6 +256,25 @@ export class PrUnderReview {
     return this.#action.run(async () => {
       await work();
       await this.#reload();
+    }, key);
+  }
+
+  /** Resolve or unresolve a review thread, then mark it so in the PR on
+   *  show instead of re-reading the PR: only that thread changes. Refused
+   *  like `write`. */
+  setThreadResolved(threadKey: string, resolved: boolean, key?: string): Promise<boolean> {
+    if (this.#action.isBusy("submit")) return Promise.resolve(false);
+    return this.#action.run(async () => {
+      if (resolved) await commands.reviewResolveThread(this.repoDir, threadKey);
+      else await commands.reviewUnresolveThread(this.repoDir, threadKey);
+      const detail = this.detail;
+      if (!detail) return this.#reload();
+      setQueryValue("reviewPrDetail", [this.repoDir, this.number], {
+        ...detail,
+        comments: detail.comments.map((comment) =>
+          comment.threadId === threadKey ? { ...comment, isResolved: resolved } : comment,
+        ),
+      });
     }, key);
   }
 

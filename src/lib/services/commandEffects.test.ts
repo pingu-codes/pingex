@@ -45,6 +45,17 @@ describe("onEffect", () => {
     expect(effects[0].paths).toEqual(["/repo"]);
   });
 
+  it("resolving a thread changes only the inbox, so no read goes stale", () => {
+    const effects = heard();
+    emitCommandSettled({
+      name: "reviewResolveThread",
+      names: ["repoDir", "threadId", "window"],
+      args: ["/repo", "T1", null],
+    });
+    expect([...effects[0].changes]).toEqual(["inbox"]);
+    expect(effects[0].stale).toEqual([]);
+  });
+
   it("collects every directory a command names", () => {
     const effects = heard();
     emitCommandSettled({

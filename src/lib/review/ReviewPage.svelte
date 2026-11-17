@@ -57,6 +57,7 @@
     reuseUnchanged,
     sameFields,
     sameItems,
+    sameThreads,
     threadShown,
     upNext,
   } from "$lib/review/reviewPage";
@@ -232,7 +233,7 @@
       (lastThreads = reuseUnchanged(
         lastThreads,
         groupBy(shownThreads, (thread) => thread.path),
-        sameItems,
+        sameThreads,
       )),
   );
   let lastPending = new Map<string, PendingEntry[]>();
@@ -479,11 +480,11 @@
   }
 
   async function resolve(thread: CommentThread) {
-    await review.write(() => commands.reviewResolveThread(repoDir, thread.key), threadKey(thread));
+    await review.setThreadResolved(thread.key, true, threadKey(thread));
   }
 
   async function unresolve(thread: CommentThread) {
-    await review.write(() => commands.reviewUnresolveThread(repoDir, thread.key), threadKey(thread));
+    await review.setThreadResolved(thread.key, false, threadKey(thread));
   }
 
   async function editReviewBody(target: PrReview, body: string): Promise<boolean> {

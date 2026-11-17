@@ -9,6 +9,7 @@ import {
   type QueryHandle,
   query,
   resetQueryCache,
+  setQueryValue,
 } from "$lib/services/queryCache.svelte";
 
 vi.mock("$lib/services/homeRouting", () => ({
@@ -227,6 +228,34 @@ describe("invalidation by mutations", () => {
     expect(prDetail.mock.calls.map(([repo]) => repo)).toEqual(["/repo", "/other", "/repo"]);
     here.stop();
     elsewhere.stop();
+  });
+
+  it("resolving a thread leaves the PR and local reads alone", async () => {
+    gitStatus.mockResolvedValue("clean" as never);
+    prDetail.mockResolvedValue("detail" as never);
+    const status = mounted(() => query("gitStatus", () => ["/repo"]));
+    const detail = mounted(() => query("reviewPrDetail", () => ["/repo", 1]));
+    await settle();
+    settled("reviewResolveThread", ["repoDir", "threadId", "window"], ["/repo", "T1"]);
+    await settle();
+    expect(gitStatus).toHaveBeenCalledOnce();
+    expect(prDetail).toHaveBeenCalledOnce();
+    status.stop();
+    detail.stop();
+  });
+
+  it("a value set while a read is in flight is read again once that read lands", async () => {
+    const early = deferred<string>();
+    prDetail.mockReturnValueOnce(early.promise as never).mockResolvedValue("after" as never);
+    const { handle, stop } = mounted(() => query("reviewPrDetail", () => ["/repo", 1]));
+    setQueryValue("reviewPrDetail", ["/repo", 1], "patched" as never);
+    expect(handle.value).toBe("patched");
+    early.resolve("before");
+    await settle();
+    await settle();
+    expect(prDetail).toHaveBeenCalledTimes(2);
+    expect(handle.value).toBe("after");
+    stop();
   });
 
   it("a local-only review write and a read change nothing", async () => {
