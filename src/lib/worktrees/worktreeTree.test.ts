@@ -82,14 +82,13 @@ describe("nestProjects", () => {
     expect(nested.children).toEqual({});
   });
 
-  it("skips temporary, review-checkout, missing and stale worktrees", () => {
+  it("skips temporary, missing and stale worktrees", () => {
     const nested = nestProjects(
       [project("/repo")],
       {
         "/repo": [
           main,
           worktreeEntry({ path: "/tmp/a", isTemp: true }),
-          worktreeEntry({ path: "/home/.codex/pr-worktrees/repo/pr-9", isManagedPrWorktree: true }),
           worktreeEntry({ path: "/gone", missingDir: true }),
           worktreeEntry({ path: "/stale", prunable: true }),
         ],
@@ -97,5 +96,29 @@ describe("nestProjects", () => {
       [],
     );
     expect(nested.children).toEqual({});
+  });
+
+  it("nests someone else's PR checkout under its repository, where discovery lists it too", () => {
+    const path = "/home/.codex/worktrees/repo/pr-9";
+    const checkout = project(path, { kind: "worktree" });
+    const nested = nestProjects(
+      [project("/repo"), checkout],
+      {
+        "/repo": [
+          main,
+          worktreeEntry({
+            path,
+            branch: "pr/9",
+            isManagedPrWorktree: true,
+            purpose: { kind: "managedPr", repoDir: "/repo", number: 9 },
+          }),
+        ],
+      },
+      [],
+    );
+    expect(nested.roots.map((root) => root.path)).toEqual(["/repo"]);
+    expect(nested.children["/repo"]).toMatchObject([
+      { path, adopted: checkout, purpose: { kind: "managedPr", number: 9 } },
+    ]);
   });
 });

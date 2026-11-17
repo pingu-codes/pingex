@@ -194,8 +194,8 @@ pub(crate) fn read_worktrees(
             .is_some_and(|branch| branch_counts.get(branch).copied().unwrap_or(0) > 1);
         let root = codex_worktree_root(host, &item.path, &roots);
         // Every PR or stack worktree Pingex makes carries the lock; only
-        // someone else's PR or a fork's, on `pr/<n>`, stays out of the
-        // sidebar's tree.
+        // someone else's PR or a fork's, on `pr/<n>`, is marked, which keeps
+        // it out of the worktrees offered for adding to the sidebar.
         let is_managed_pr_worktree = super::checkouts::is_managed_lock(item.lock_reason.as_deref())
             && item.branch.as_deref().is_none_or(is_pr_branch);
 

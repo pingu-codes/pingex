@@ -74,7 +74,8 @@ separate answers.
    second store and keeps `worktree prune` off it. Managed worktrees now appear
    in the Worktrees list with their PR, because they can hold real work and must
    be findable, but stay out of the sidebar nesting, where their threads already
-   file under the PR.
+   file under the PR. (Superseded by ADR 0008: they now live where discovery
+   lists them as projects, so they nest under their repository.)
 
 8. **Existing review checkouts are adopted in place** the first time they are
    read or pruned (`ReviewDesk::adopt_legacy`). A detached one gets `pr/<n>` at

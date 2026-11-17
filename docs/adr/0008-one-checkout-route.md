@@ -55,8 +55,10 @@ routes would have kept all six, so all but one go.
    branch still depends on whose PR it is, because that is what keeps fork
    branch names from colliding: my same-repository PR, and a stack's, on its
    real branch with an upstream; anyone else's, and any fork, on `pr/<n>` with
-   none. The worktree listing marks only the `pr/<n>` ones as someone else's,
-   so the sidebar's nesting is unchanged.
+   none. The worktree listing marks only the `pr/<n>` ones as someone else's.
+   All of them are in the folder discovery scans, so each becomes a project and
+   the sidebar nests it under its repository like any other worktree; threads
+   on someone else's PR still file under the repository's Reviews.
 
 6. **Cleanup treats them all alike.** Seven days after a PR closes, or after
    every PR of a stack has, the worktree Pingex made goes if it holds no work,
