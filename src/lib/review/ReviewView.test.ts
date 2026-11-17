@@ -221,16 +221,10 @@ describe("the PR menu", () => {
     await waitFor(() => expect(screen.queryByText("Closed")).toBeNull());
   });
 
-  it("starts an agent review from the Start review dialog, once the PR is checked out", async () => {
+  it("starts an agent review from the Start review dialog, with the PR not checked out", async () => {
     seed();
     const user = setup();
-    let menu = await openMenu(user);
-    expect(within(menu).getByRole("menuitem", { name: "Start agent review" })).toHaveAttribute("data-disabled");
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Check out" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run locally" })).toBeEnabled());
-
-    menu = await openMenu(user);
+    const menu = await openMenu(user);
     await user.click(within(menu).getByRole("menuitem", { name: "Start agent review" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Review #128")).toBeInTheDocument();

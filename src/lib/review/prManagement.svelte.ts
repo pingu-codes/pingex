@@ -13,8 +13,8 @@
 //   answers before it is done: the PR is read again after `UPDATE_SETTLE.ms`.
 //   Not the checkout's Update, which brings a worktree up to GitHub. A PR in
 //   a stack has none; its stack moves with Restack.
-// - Start agent review is the inbox's, through `agentReviewHandlers`, and
-//   needs the PR checked out (`CHECK_OUT_FIRST`).
+// - Start agent review is the inbox's, through `agentReviewHandlers`. It
+//   needs no checkout: the run works in a worktree of its own.
 //
 // Construct it during component setup: it reads through `query`.
 
@@ -48,7 +48,6 @@ export const UPDATE_SETTLE = { ms: 4000 };
 
 export class PrManagement {
   readonly #review: PrUnderReview;
-  readonly #checkoutHint: () => string | null;
   readonly #people: () => People;
   #asking = false;
   #running = $state<string | null>(null);
@@ -56,13 +55,10 @@ export class PrManagement {
 
   constructor(options: {
     review: PrUnderReview;
-    /** Why what needs the PR's worktree can't run yet (`CHECK_OUT_FIRST`). */
-    checkoutHint: () => string | null;
     /** Who the inbox knows: Reviewers' suggestions. */
     people: () => People;
   }) {
     this.#review = options.review;
-    this.#checkoutHint = options.checkoutHint;
     this.#people = options.people;
     this.#options = query("reviewMergeOptions", () => [this.#review.repoDir]);
   }
@@ -93,7 +89,6 @@ export class PrManagement {
       baseRef: detail.summary.baseRef,
       merge: options ? mergeEntries(options) : null,
       canUpdateBranch: state === "open" && (detail.behindBy ?? 0) > 0 && !this.inStack,
-      agentReviewHint: this.#checkoutHint(),
       running: this.#running,
     });
   }

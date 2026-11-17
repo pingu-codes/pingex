@@ -13,21 +13,20 @@ use std::sync::LazyLock;
 use tokio::sync::Mutex;
 use turso::Database;
 
-use super::check_out::Move;
 use super::{pr_number, ReviewDesk, PROVIDER};
-use crate::git::objects;
-use crate::review::agent_prompt::{agent_review_prompt, PromptInput, SinceLastRun, FILE_BUDGET};
+use crate::git::{checkouts as git, objects};
+use crate::review::agent_prompt::{agent_review_prompt, PromptInput, SinceLastRun};
 use crate::review::agent_review::{
-    AgentReview, AgentReviewRequest, AgentReviewStatus, ReviewRule, MAX_RUNNING,
+    AgentReview, AgentReviewRequest, AgentReviewStatus, FocusArea, ReviewRule, MAX_RUNNING,
 };
 use crate::review::checkout_types::CheckoutTarget;
 use crate::review::findings::{
     findings_from_report, parse_findings_block, DismissReason, Finding, FindingState, ReviewedPr,
 };
 use crate::review::types::PrDetail;
-use crate::storage;
+use crate::storage::{self, PrLink};
 use crate::util::id::unique_suffix;
-use crate::util::time::unix_millis;
+use crate::util::time::{unix_millis, unix_secs};
 
 /// Claims run one at a time, so two callers never start the same run.
 static CLAIM: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -76,10 +75,6 @@ impl ReviewDesk {
             .filed_under()
             .cloned()
             .ok_or_else(|| "Pick a pull request to review".to_string())?;
-        // The agent works in the PR's worktree, so the PR is checked out first.
-        if self.pr_checkout(top.number).await?.is_none() {
-            return Err(format!("Check out #{} before an agent review", top.number));
-        }
         let review = AgentReview {
             id: format!("ar-{}", unique_suffix()),
             repo_dir: self.repo_key(),
@@ -113,19 +108,122 @@ impl ReviewDesk {
         claim_agent_reviews(&self.database).await
     }
 
-    /// Record the thread a claimed run started as.
+    /// Record the thread a claimed run started as, and file it under the
+    /// run's PR. The link names no worktree: the run's own is gone when it
+    /// ends, so the thread has nowhere to be continued from.
     pub(crate) async fn agent_review_started(
         &self,
         id: String,
         thread_id: String,
-    ) -> Result<(), String> {
-        storage::set_agent_review_thread(&self.database, &id, &thread_id).await
+    ) -> Result<PrLink, String> {
+        let review = self.run(&id).await?;
+        storage::set_agent_review_thread(&self.database, &id, &thread_id).await?;
+        let link = PrLink {
+            thread_id,
+            repo_key: self.repo_key(),
+            pr_number: review.number,
+            mine: review
+                .request
+                .filed_under()
+                .is_some_and(|target| target.mine),
+            checkout_path: None,
+            git_branch: None,
+            start_sha: Some(review.head_sha),
+            created_at: unix_secs(),
+            closed_at: None,
+        };
+        storage::write_pr_link(&self.database, &link).await?;
+        Ok(link)
     }
 
-    /// The run's first message: the patch (or, on a re-run, only the new
-    /// commits), the conversation with comment ids, changed files at head
-    /// within a budget, the focus areas, the repository's review rules,
-    /// what the reviewer dismissed last time, and the findings contract.
+    /// Where this repository's agent reviews work:
+    /// `<home>/worktrees-review/<repository>/`, one folder per run.
+    fn review_worktrees_dir(&self) -> Result<String, String> {
+        let root = self.host.join_str(self.home()?, "worktrees-review");
+        Ok(self.host.join_str(&root, &self.repo_name()))
+    }
+
+    fn review_worktree_path(&self, id: &str) -> Result<String, String> {
+        Ok(self.host.join_str(&self.review_worktrees_dir()?, id))
+    }
+
+    /// Make run `id` its worktree and return its path: a throwaway one,
+    /// detached at the head under review (a stack's top, which holds the
+    /// PRs below it). No PR has to be checked out, and no worktree of the
+    /// reviewer's is touched. With "Run tests" asked for, the repository's
+    /// setup command runs there first. Worktrees that runs no longer
+    /// queued or running left behind are removed on the way.
+    pub(crate) async fn prepare_agent_review_worktree(&self, id: String) -> Result<String, String> {
+        let review = self.run(&id).await?;
+        self.sweep_review_worktrees().await;
+        let path = self.review_worktree_path(&id)?;
+        let made = path.clone();
+        let head = review.head_sha.clone();
+        let number = review.number;
+        let targets = review.request.targets.clone();
+        self.blocking("Making the review worktree failed", move |desk| {
+            // Best effort: the lower PRs' heads, for the agent to diff.
+            let _ = desk.fetch_heads(&targets);
+            let sha = desk.ensure_commit(number, &head)?;
+            // A folder left by a run that was claimed twice.
+            let _ = git::remove_review_worktree(&desk.host, desk.dir(), &made);
+            git::add_review_worktree(&desk.host, desk.dir(), &made, &sha)
+        })
+        .await?;
+        if review.request.focus.contains(&FocusArea::RunTests) {
+            let settings =
+                storage::read_repository_settings(&self.database, &self.repo_key()).await?;
+            if let Some(command) = settings.setup_command {
+                if let Err(error) = self.run_setup_in(path.clone(), command).await {
+                    self.discard_review_worktree(&id).await;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(path)
+    }
+
+    /// Remove run `id`'s worktree and whatever the agent left in it. Best
+    /// effort: the next sweep takes what this could not.
+    async fn discard_review_worktree(&self, id: &str) {
+        let Ok(path) = self.review_worktree_path(id) else {
+            return;
+        };
+        let _ = self
+            .blocking("Removing the review worktree failed", move |desk| {
+                if desk.host.is_dir(&path) {
+                    git::remove_review_worktree(&desk.host, desk.dir(), &path)?;
+                }
+                Ok(())
+            })
+            .await;
+    }
+
+    /// Remove this repository's review worktrees whose run is neither
+    /// queued nor running: what a crash, or a failed removal, left behind.
+    pub(crate) async fn sweep_review_worktrees(&self) {
+        let (Ok(dir), Ok(active)) = (
+            self.review_worktrees_dir(),
+            storage::active_agent_reviews(&self.database).await,
+        ) else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(self.host.to_local(&dir)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !active.iter().any(|review| review.id == id) {
+                self.discard_review_worktree(&id).await;
+            }
+        }
+    }
+
+    /// The run's first message: the commits to diff and the files they
+    /// touch (or, on a re-run, only the new commits), the conversation with
+    /// comment ids, the focus areas, the reviewer's instructions for the
+    /// run, the repository's review rules, what the reviewer dismissed last
+    /// time, and the findings contract. The agent reads the source itself.
     pub(crate) async fn agent_review_prompt(&self, id: String) -> Result<String, String> {
         let review = self.run(&id).await?;
         let rules: Vec<String> = storage::read_review_rules(&self.database, PROVIDER, &review.repo)
@@ -145,38 +243,30 @@ impl ReviewDesk {
                     .collect::<Result<Vec<PrDetail>, String>>()
             })
             .await?;
-        // What the agent is told about its worktree has to be true when it
-        // starts: level with the PR's head now, not as the review was queued.
-        let checkout = match (request.filed_under(), prs.last()) {
-            (Some(target), Some(pr)) => self
-                .synced_pr_checkout(target.number, Some(pr.head_sha.clone()), Move::Auto)
-                .await
-                .ok()
-                .flatten(),
-            _ => None,
+        // What "Run tests" had set up in the run's worktree, if anything.
+        let setup = if request.focus.contains(&FocusArea::RunTests) {
+            storage::read_repository_settings(&self.database, &self.repo_key())
+                .await?
+                .setup_command
+        } else {
+            None
         };
+        let reviewed = review.head_sha.clone();
         self.blocking("Writing the review prompt failed", move |desk| {
-            // Best effort: a PRs-only repository has no clone to read from,
-            // and the agent can still read the patch.
+            // Best effort: the agent diffs these heads in its worktree.
             let _ = desk.fetch_heads(&request.targets);
             let head = prs.last().map(|pr| pr.head_sha.clone()).unwrap_or_default();
-            let since_patch = since_sha.as_deref().and_then(|since| {
-                objects::diff_between(&desk.host, desk.dir(), since, &head)
-                    .ok()
-                    .map(|patch| patch.text)
-            });
-            let since = match (since_sha.as_deref(), since_patch.as_deref()) {
-                (Some(sha), Some(patch)) => Some(SinceLastRun { sha, patch }),
-                _ => None,
-            };
-            let changed = changed_paths(&prs, since_patch.as_deref());
-            let (files_at_head, files_left_out) = desk.files_at(&head, changed);
+            // A last-reviewed head that is gone (force-pushed away and
+            // pruned) cannot be diffed from: review the whole PR again.
+            let since = since_sha
+                .as_deref()
+                .filter(|since| objects::diff_between(&desk.host, desk.dir(), since, &head).is_ok())
+                .map(|sha| SinceLastRun { sha });
             Ok(agent_review_prompt(&PromptInput {
                 request: &request,
                 prs: &prs,
-                checkout: checkout.as_ref(),
-                files_at_head: &files_at_head,
-                files_left_out: &files_left_out,
+                worktree_head: &reviewed,
+                setup: setup.as_deref(),
                 rules: &rules,
                 dismissed: &dismissed,
                 since,
@@ -195,6 +285,8 @@ impl ReviewDesk {
         error: Option<String>,
     ) -> Result<AgentReview, String> {
         let review = self.run(&id).await?;
+        // The run is over whatever it found: its worktree goes with it.
+        self.discard_review_worktree(&id).await;
         let Some(message) = message else {
             let error = error.unwrap_or_else(|| "The agent review stopped".to_string());
             storage::finish_agent_review(
@@ -292,11 +384,6 @@ impl ReviewDesk {
                 || !moved
                 || latest.request.targets.len() != 1
             {
-                continue;
-            }
-            // A re-run works in the worktree too; a PR no longer checked out
-            // waits until it is.
-            if self.pr_checkout(target.number).await?.is_none() {
                 continue;
             }
             queued.push(
@@ -428,53 +515,6 @@ impl ReviewDesk {
         objects::fetch_pr_heads(&self.host, self.dir(), &remote, &numbers)?;
         Ok(())
     }
-
-    /// `paths` as they are at `head`, until the budget runs out; the rest by
-    /// name.
-    fn files_at(&self, head: &str, paths: Vec<String>) -> (Vec<(String, String)>, Vec<String>) {
-        let mut included = Vec::new();
-        let mut left_out = Vec::new();
-        let mut used = 0;
-        for path in paths {
-            let text = objects::read_blob(&self.host, self.dir(), head, &path)
-                .ok()
-                .filter(|blob| !blob.truncated)
-                .and_then(|blob| blob.text);
-            match text {
-                Some(text) if used + text.len() <= FILE_BUDGET => {
-                    used += text.len();
-                    included.push((path, text));
-                }
-                Some(_) => left_out.push(path),
-                // Removed or binary at head: nothing to read.
-                None => {}
-            }
-        }
-        (included, left_out)
-    }
-}
-
-/// The files a review reads at head: the PRs' changed files, or on a
-/// re-run only those the new commits touch. In order, without repeats.
-fn changed_paths(prs: &[PrDetail], since_patch: Option<&str>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let paths: Vec<String> = match since_patch {
-        Some(patch) => patch
-            .lines()
-            .filter_map(|line| line.strip_prefix("+++ b/"))
-            .map(str::to_string)
-            .collect(),
-        None => prs
-            .iter()
-            .flat_map(|pr| pr.files.iter())
-            .filter(|file| file.status != "removed")
-            .map(|file| file.path.clone())
-            .collect(),
-    };
-    paths
-        .into_iter()
-        .filter(|path| seen.insert(path.clone()))
-        .collect()
 }
 
 #[cfg(test)]
@@ -507,6 +547,7 @@ mod tests {
             focus: vec![FocusArea::Correctness],
             keep_drafts: true,
             rerun_on_new_commits: false,
+            extra_instructions: String::new(),
         }
     }
 
@@ -666,29 +707,90 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_review_needs_the_pr_checked_out() {
+    async fn a_run_works_in_a_throwaway_worktree_that_goes_when_it_ends() {
         let Some(fixture) = fixture().await else {
             return;
         };
+        // Nothing is checked out: the run brings its own worktree.
         let pr = fixture.open_pr(7, "feature", "src/one.rs");
-        let mut maki = request(vec![target(&pr)]);
-        maki.harness = HarnessKind::Maki;
-        maki.focus.push(FocusArea::RunTests);
-        let refused = fixture.desk.enqueue_agent_review(maki.clone()).await;
-        assert!(refused.unwrap_err().contains("Check out #7"));
+        let review = fixture
+            .desk
+            .enqueue_agent_review(request(vec![target(&pr)]))
+            .await
+            .unwrap();
+        fixture.desk.claim_agent_reviews().await.unwrap();
 
-        fixture.check_out(7).await;
+        let path = fixture
+            .desk
+            .prepare_agent_review_worktree(review.id.clone())
+            .await
+            .unwrap();
 
-        assert!(fixture.desk.enqueue_agent_review(maki).await.is_ok());
+        assert!(path.ends_with(&review.id), "{path}");
+        let at = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&path)
+                .args(args)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+        assert_eq!(at(&["rev-parse", "HEAD"]), pr.head_sha);
+        // Detached: the run adds no branch to the repository.
+        assert_eq!(at(&["branch", "--show-current"]), "");
+        assert!(fixture.desk.pr_checkout(7).await.unwrap().is_none());
+
+        // The agent left a file behind; the worktree goes all the same.
+        std::fs::write(std::path::Path::new(&path).join("scratch.txt"), "notes").unwrap();
+        fixture
+            .desk
+            .record_agent_review_result(review.id, Some(FINAL_MESSAGE.into()), None)
+            .await
+            .unwrap();
+        assert!(!std::path::Path::new(&path).exists());
     }
 
     #[tokio::test]
-    async fn a_rerun_waits_for_a_pr_that_is_no_longer_checked_out() {
+    async fn a_worktree_left_by_a_run_that_is_over_is_swept() {
         let Some(fixture) = fixture().await else {
             return;
         };
         let pr = fixture.open_pr(7, "feature", "src/one.rs");
-        fixture.check_out(7).await;
+        let review = fixture
+            .desk
+            .enqueue_agent_review(request(vec![target(&pr)]))
+            .await
+            .unwrap();
+        fixture.desk.claim_agent_reviews().await.unwrap();
+        let path = fixture
+            .desk
+            .prepare_agent_review_worktree(review.id.clone())
+            .await
+            .unwrap();
+        // As a crash leaves it: the run ended without its worktree removed.
+        crate::storage::finish_agent_review(
+            &fixture.desk.database,
+            &review.id,
+            AgentReviewStatus::Failed,
+            0,
+            None,
+            Some("Pingex closed".into()),
+        )
+        .await
+        .unwrap();
+
+        fixture.desk.sweep_review_worktrees().await;
+
+        assert!(!std::path::Path::new(&path).exists());
+    }
+
+    #[tokio::test]
+    async fn a_rerun_on_new_commits_needs_no_checkout() {
+        let Some(fixture) = fixture().await else {
+            return;
+        };
+        let pr = fixture.open_pr(7, "feature", "src/one.rs");
         let mut first = request(vec![target(&pr)]);
         first.rerun_on_new_commits = true;
         let review = fixture.desk.enqueue_agent_review(first).await.unwrap();
@@ -698,7 +800,6 @@ mod tests {
             .record_agent_review_result(review.id, Some(FINAL_MESSAGE.into()), None)
             .await
             .unwrap();
-        fixture.desk.remove_pr_worktree(7).await.unwrap();
         let mut moved = target(&pr);
         moved.head_sha = fixture.push_to_pr(7, "feature", "src/two.rs");
 
@@ -708,7 +809,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(queued.is_empty());
+        assert_eq!(queued.len(), 1);
     }
 
     #[tokio::test]
@@ -724,12 +825,16 @@ mod tests {
             .add_review_rule("Import order nits".into())
             .await
             .unwrap();
-        let review = fixture
-            .desk
-            .enqueue_agent_review(request(vec![target(&pr)]))
-            .await
-            .unwrap();
+        let mut asked = request(vec![target(&pr)]);
+        asked.extra_instructions = "  Check the migration is reversible.\n".into();
+        let review = fixture.desk.enqueue_agent_review(asked).await.unwrap();
         let prompt = fixture.desk.agent_review_prompt(review.id).await.unwrap();
+        assert!(
+            prompt.contains(
+                "## Instructions from the reviewer for this run\n\nCheck the migration is reversible.\n"
+            ),
+            "{prompt}"
+        );
         assert!(
             prompt.contains("[comment 501] mira-k on src/one.rs:1"),
             "{prompt}"
@@ -740,11 +845,28 @@ mod tests {
         );
         // A bodiless "reviewed" adds nothing its inline comment doesn't.
         assert!(!prompt.contains("[review] mira-k"), "{prompt}");
-        assert!(prompt.contains("+pub fn one() {}"));
+        // The source stays out: the agent is told what to diff instead.
+        assert!(!prompt.contains("pub fn one() {}"), "{prompt}");
+        assert!(
+            prompt.contains(&format!(
+                "git diff {}...{} -- <path>",
+                pr.base_sha, pr.head_sha
+            )),
+            "{prompt}"
+        );
+        assert!(prompt.contains("- src/one.rs ("), "{prompt}");
         assert!(prompt.contains("- Import order nits"));
-        assert!(prompt.contains("The working directory is a git worktree of this PR"));
-        // The changed file at head, read from the fetched PR ref.
-        assert!(prompt.contains("### src/one.rs"));
+        assert!(
+            prompt.contains(&format!(
+                "a temporary git worktree made for this review, detached at the head of #7 ({})",
+                pr.head_sha
+            )),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Dependencies are not installed here"),
+            "{prompt}"
+        );
         assert!(prompt.contains("```json"));
         assert!(prompt.contains("sameAsCommentId"));
     }
@@ -812,8 +934,12 @@ mod tests {
             prompt.contains("New commits since the last review"),
             "{prompt}"
         );
-        assert!(prompt.contains("+pub fn two() {}"));
-        assert!(!prompt.contains("### Patch"));
+        assert!(
+            prompt.contains(&format!("git diff {} {new_head}", pr.head_sha)),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("pub fn two() {}"), "{prompt}");
+        assert!(!prompt.contains("### Changes"), "{prompt}");
         assert!(prompt.contains("Naming. Wrong: one is the domain term"));
         // The merged finding was not dismissed, so it isn't listed.
         assert!(!prompt.contains("No test. "));

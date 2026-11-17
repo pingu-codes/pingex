@@ -1,8 +1,9 @@
 // The agent review queue, as the app runs it. The desk keeps each run and
 // decides which may start (two at a time across the Home); this module
-// starts a claimed run as a thread filed under its PR (`startPrThread`),
-// watches for the end of its first turn, and hands the final message back
-// so the desk can parse its Findings. Every screen reads `agentReviews`.
+// starts a claimed run as a thread in a throwaway worktree the desk makes
+// for it, filed under its PR, watches for the end of its first turn, and
+// hands the final message back so the desk can parse its Findings and
+// remove the worktree. Every screen reads `agentReviews`.
 //
 // Hooks for other screens:
 //   enqueueAgentReview(repoDir, request)  what Start review calls
@@ -10,16 +11,18 @@
 //                                         a stack's PRs, bottom first
 //   rerunAgentReview(review, targets)     "Re-run on new commits"
 
-import { projects } from "$lib/app/appData.svelte";
+import { quietRefresh } from "$lib/app/appData.svelte";
 import { HARNESS_INFO, HARNESS_KINDS } from "$lib/bindings";
 import { inboxes, onInboxSynced } from "$lib/inbox/inboxStore.svelte";
 import { acceptedEntry } from "$lib/review/findingText";
-import { startPrThread } from "$lib/review/prOnDisk";
-import { readThread } from "$lib/services/api";
+import { rememberPrLink } from "$lib/review/prLinks.svelte";
+import { workspaceWrite } from "$lib/review/prOnDisk";
+import { readThread, startThreadWithTurn } from "$lib/services/api";
 import { activeTurns, setThreadHandler } from "$lib/services/codexEvents.svelte";
 import { availableHomes, commands } from "$lib/services/homeRouting";
 import { isTauri } from "$lib/services/tauri";
 import { type TurnEnd, turnEnd } from "$lib/services/turnLifecycle";
+import { nameFromOpening } from "$lib/thread/draftThread.svelte";
 import { toastError } from "$lib/toaster";
 import type {
   AgentReview,
@@ -31,6 +34,7 @@ import type {
   InboxPr,
   PendingReview,
   ThreadDetail,
+  UserInputPart,
 } from "$lib/types";
 import { can } from "$lib/utils/capabilities";
 import { errorMessage } from "$lib/utils/errors";
@@ -69,8 +73,12 @@ export function defaultRequest(targets: CheckoutTarget[], harness = defaultRevie
     focus: [...DEFAULT_FOCUS],
     keepDrafts: true,
     rerunOnNewCommits: false,
+    extraInstructions: "",
   };
 }
+
+/** What Start review chose, apart from the PRs. */
+export type ReviewSettings = Partial<Omit<AgentReviewRequest, "targets">>;
 
 /** A PR's head as a review request names it. Whether it is mine is the
  *  inbox triage's word; the desk reads the rest from its own store. */
@@ -107,14 +115,14 @@ export async function enqueueAgentReview(repoDir: string, request: AgentReviewRe
 }
 
 /** "Review whole stack": one run over the stack's PRs (bottom first),
- *  filed under the top one. */
+ *  filed under the top one, with the defaults where `settings` is silent. */
 export async function startStackReview(
   repoDir: string,
   prs: InboxPr[],
-  options: { harness?: HarnessKind } = {},
+  settings: ReviewSettings = {},
 ): Promise<AgentReview> {
   const targets = prs.map((pr) => reviewTarget(repoDir, pr));
-  return enqueueAgentReview(repoDir, defaultRequest(targets, options.harness));
+  return enqueueAgentReview(repoDir, { ...defaultRequest(targets), ...settings });
 }
 
 /** Re-run `review` on `targets` (its PRs at their heads now): only the
@@ -128,7 +136,7 @@ export async function rerunAgentReview(review: AgentReview, targets: CheckoutTar
 }
 
 /** After an inbox sync: queue the re-runs that "Re-run when new commits
- *  land" asked for. The desk skips PRs that are no longer checked out. */
+ *  land" asked for. */
 export async function rerunOnNewCommits(repoDir: string, heads: CheckoutTarget[]): Promise<void> {
   if (heads.length === 0) return;
   const queued = await commands.reviewRerunOnNewCommits(repoDir, heads).catch(() => []);
@@ -166,15 +174,29 @@ async function startRun(review: AgentReview): Promise<void> {
   const target = review.request.targets.at(-1);
   try {
     if (!target) throw new Error("The agent review has no pull request");
-    const prompt = await commands.reviewAgentReviewPrompt(review.repoDir, review.id);
-    const { thread } = await startPrThread(review.repoDir, target.number, {
-      prompt: [{ type: "text", text: prompt }],
+    // The run's own worktree, at the PR's head: no PR has to be checked
+    // out, and the desk removes it with the run's result.
+    const worktree = await commands.reviewPrepareAgentReviewWorktree(review.repoDir, review.id);
+    const prompt: UserInputPart[] = [
+      { type: "text", text: await commands.reviewAgentReviewPrompt(review.repoDir, review.id) },
+    ];
+    const { thread } = await startThreadWithTurn(worktree, prompt, {
       harness: review.request.harness,
-      projects,
+      options: workspaceWrite(),
+      // Known to the desk, and filed under the PR, before its first turn.
+      beforeTurn: async (started) => {
+        try {
+          rememberPrLink(await commands.reviewAgentReviewStarted(review.repoDir, review.id, started.id));
+        } catch (cause) {
+          await commands.deleteThread(started.id).catch(() => null);
+          void quietRefresh();
+          throw cause;
+        }
+      },
     });
+    nameFromOpening(thread.id, prompt);
     const started = { ...review, threadId: thread.id };
     running.set(thread.id, started);
-    await commands.reviewAgentReviewStarted(review.repoDir, review.id, thread.id);
     void refreshAgentReviews(review.repoDir).catch(() => []);
     const early = endedEarly.get(thread.id);
     if (early) {

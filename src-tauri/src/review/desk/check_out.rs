@@ -102,13 +102,13 @@ pub(crate) enum Move {
 }
 
 impl ReviewDesk {
-    fn home(&self) -> Result<&str, String> {
+    pub(super) fn home(&self) -> Result<&str, String> {
         self.home_dir
             .as_deref()
             .ok_or_else(|| "This Home has no folder for PR worktrees".to_string())
     }
 
-    fn repo_name(&self) -> String {
+    pub(super) fn repo_name(&self) -> String {
         segment(
             self.repo_dir
                 .file_name()
@@ -661,22 +661,26 @@ impl ReviewDesk {
         }
         let settings = storage::read_repository_settings(&self.database, &key).await?;
         if let Some(command) = settings.setup_command {
-            let path = stored.path.clone();
-            self.blocking("Setup failed", move |desk| {
-                let args = ["-c", command.as_str()];
-                let output = run(Run::on(&desk.host, "sh", &path, &args, SETUP_TIMEOUT))
-                    .map_err(|_| format!("Could not run `{command}`"))?;
-                if output.ok {
-                    Ok(())
-                } else {
-                    let tail: Vec<&str> = output.stderr.lines().rev().take(5).collect();
-                    let tail: Vec<&str> = tail.into_iter().rev().collect();
-                    Err(format!("`{command}` failed: {}", tail.join("\n")))
-                }
-            })
-            .await?;
+            self.run_setup_in(stored.path.clone(), command).await?;
         }
         storage::mark_checkout_setup_done(&self.database, &key, &stored.path).await
+    }
+
+    /// Run setup `command` in the worktree at `path`.
+    pub(super) async fn run_setup_in(&self, path: String, command: String) -> Result<(), String> {
+        self.blocking("Setup failed", move |desk| {
+            let args = ["-c", command.as_str()];
+            let output = run(Run::on(&desk.host, "sh", &path, &args, SETUP_TIMEOUT))
+                .map_err(|_| format!("Could not run `{command}`"))?;
+            if output.ok {
+                Ok(())
+            } else {
+                let tail: Vec<&str> = output.stderr.lines().rev().take(5).collect();
+                let tail: Vec<&str> = tail.into_iter().rev().collect();
+                Err(format!("`{command}` failed: {}", tail.join("\n")))
+            }
+        })
+        .await
     }
 
     /// Whether Pingex made the worktree at `path` (it carries the lock).

@@ -28,17 +28,18 @@ const target: CheckoutTarget = {
 function open(harnesses: HarnessKind[] = ["codex", "claude"]) {
   const close = vi.fn();
   render(StartReviewDialog, {
-    props: { pr, target, worktreePath: "/home/me/.pingex/worktrees/pingex/pr-399", harnesses, close },
+    props: { prs: [pr], targets: [target], harnesses, close },
   });
   return close;
 }
 
 describe("Start review", () => {
-  it("shows the PR and the worktree the agent works in, and starts a review with drafts by default", async () => {
+  it("shows the PR, says the agent works in a temporary worktree, and starts a review with drafts by default", async () => {
     const close = open();
     expect(screen.getByText("Review #399")).toBeInTheDocument();
     expect(screen.getByText(/jo-r · Readable theme focus rings · \+38 −12/)).toBeInTheDocument();
-    expect(screen.getByText("pr-399")).toHaveAttribute("title", "/home/me/.pingex/worktrees/pingex/pr-399");
+    expect(screen.getByText(/temporary worktree at the PR's head/)).toBeInTheDocument();
+    expect(screen.queryByText(/setup command runs there first/)).toBeNull();
     expect(screen.queryByRole("radio", { name: /No checkout/ })).toBeNull();
     expect(screen.getByRole("switch", { name: "Keep findings as drafts" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Re-run when new commits land" })).not.toBeChecked();
@@ -52,8 +53,42 @@ describe("Start review", () => {
         focus: ["correctness", "tests"],
         keepDrafts: true,
         rerunOnNewCommits: false,
+        extraInstructions: "",
       },
     });
+  });
+
+  it("sends what the reviewer typed as extra instructions", async () => {
+    const close = open();
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Extra instructions" }),
+      " Check the migration reverses. ",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Start review" }));
+    expect(close).toHaveBeenCalledWith({
+      kind: "start",
+      request: expect.objectContaining({ extraInstructions: "Check the migration reverses." }),
+    });
+  });
+
+  it("reviews a whole stack as one run, filed under its top PR", async () => {
+    const close = vi.fn();
+    const below = inboxPr({ number: 398, title: "Focus ring tokens", author: "jo-r" });
+    render(StartReviewDialog, {
+      props: {
+        prs: [below, pr],
+        targets: [{ ...target, number: 398 }, target],
+        harnesses: ["codex"],
+        close,
+      },
+    });
+    expect(screen.getByText("Review whole stack")).toBeInTheDocument();
+    expect(screen.getByText(/#398, #399 · one review, bottom first/)).toBeInTheDocument();
+    expect(screen.getByText(/filed under #399/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open without agent" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Start review" }));
+    expect(close.mock.calls[0][0].request.targets.map((entry: CheckoutTarget) => entry.number)).toEqual([398, 399]);
   });
 
   it("runs tests and re-runs on new commits when asked, whatever the harness", async () => {
@@ -61,6 +96,8 @@ describe("Start review", () => {
     await userEvent.click(screen.getByRole("radio", { name: "maki" }));
     await userEvent.click(screen.getByRole("button", { name: "Run tests" }));
     expect(screen.getByRole("button", { name: "Run tests" })).toHaveAttribute("aria-pressed", "true");
+    // Tests need dependencies the fresh worktree lacks.
+    expect(screen.getByText(/setup command runs there first/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("switch", { name: "Re-run when new commits land" }));
     await userEvent.click(screen.getByRole("button", { name: "Start review" }));
     expect(close).toHaveBeenCalledWith({

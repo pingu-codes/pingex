@@ -229,7 +229,7 @@ describe("pushing", () => {
 });
 
 describe("checking it out", () => {
-  it("waits for the stack to be checked out to restack, push or review it", async () => {
+  it("waits for the stack to be checked out to restack or push it, but reviews it without", async () => {
     const restack = spy("reviewRestack");
     const push = spy("reviewPushStack");
     const review = spy("reviewEnqueueAgentReview");
@@ -243,7 +243,8 @@ describe("checking it out", () => {
 
     expect(restack).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
-    expect(review).not.toHaveBeenCalled();
+    // An agent review brings its own worktree.
+    expect(review).toHaveBeenCalledOnce();
   });
 
   it("checks the whole stack out, then switches its worktree to a PR", async () => {
@@ -391,5 +392,19 @@ describe("reviewing it", () => {
     expect(enqueue).toHaveBeenCalledOnce();
     const request = enqueue.mock.calls[0][1];
     expect(request.targets.map((target) => target.number)).toEqual([412, 415, 418]);
+    expect(request.extraInstructions).toBe("");
+  });
+
+  it("carries Start review's choices into the run", async () => {
+    const enqueue = spy("reviewEnqueueAgentReview");
+    spy("reviewClaimAgentReviews").mockResolvedValue([]);
+    const { stack } = await open();
+
+    await stack.reviewWhole({ focus: ["performance"], extraInstructions: "Ignore the generated files." });
+
+    const request = enqueue.mock.calls[0][1];
+    expect(request.targets.map((target) => target.number)).toEqual([412, 415, 418]);
+    expect(request.focus).toEqual(["performance"]);
+    expect(request.extraInstructions).toBe("Ignore the generated files.");
   });
 });

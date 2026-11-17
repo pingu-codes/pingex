@@ -230,6 +230,61 @@ pub(crate) fn add_pr_worktree(
     })
 }
 
+/// The lock reason on an agent review's worktree. Not a managed PR worktree:
+/// it is on no branch and is removed when the run ends.
+pub(crate) const REVIEW_WORKTREE_LOCK: &str = "pingex agent review";
+
+/// A throwaway worktree at `path`, detached at `sha`, for one agent review.
+/// It makes no branch, so nothing of it stays in the repository once it is
+/// removed.
+pub(crate) fn add_review_worktree(
+    host: &Host,
+    repo: &Path,
+    path: &str,
+    sha: &str,
+) -> Result<(), String> {
+    let sha = objects::require_sha(sha)?;
+    if let Some(parent) = host.parent_str(path) {
+        std::fs::create_dir_all(host.to_local(&parent))
+            .map_err(|_| "Could not create the review worktree's folder".to_string())?;
+    }
+    with_lock(host, repo, || {
+        let args = [
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            "--lock",
+            "--reason",
+            REVIEW_WORKTREE_LOCK,
+            "--end-of-options",
+            path,
+            sha,
+        ];
+        git_ok(host, repo, &args, "Could not create the review worktree").map(drop)
+    })
+}
+
+/// Remove an agent review's worktree at `path` with whatever the agent left
+/// in it. A directory git no longer knows, or cannot remove, is deleted.
+pub(crate) fn remove_review_worktree(host: &Host, repo: &Path, path: &str) -> Result<(), String> {
+    with_lock(host, repo, || {
+        let _ = run_git(host, repo, &["worktree", "unlock", path], WRITE_TIMEOUT)?;
+        let _ = run_git(
+            host,
+            repo,
+            &["worktree", "remove", "--force", path],
+            WRITE_TIMEOUT,
+        )?;
+        if host.is_dir(path) {
+            std::fs::remove_dir_all(host.to_local(path))
+                .map_err(|_| "Could not remove the review worktree".to_string())?;
+        }
+        let _ = run_git(host, repo, &["worktree", "prune"], WRITE_TIMEOUT)?;
+        Ok(())
+    })
+}
+
 /// Make `branch` track its namesake on `remote`, so a plain `git push` from the
 /// worktree updates the PR. A branch that already has an upstream keeps it.
 pub(crate) fn track_remote_branch(

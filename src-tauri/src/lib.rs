@@ -799,6 +799,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             review::agent_commands::review_active_agent_reviews,
             review::agent_commands::review_claim_agent_reviews,
             review::agent_commands::review_agent_review_started,
+            review::agent_commands::review_prepare_agent_review_worktree,
             review::agent_commands::review_agent_review_prompt,
             review::agent_commands::review_record_agent_review_result,
             review::agent_commands::review_rerun_agent_review,

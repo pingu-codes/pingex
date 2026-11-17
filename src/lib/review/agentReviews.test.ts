@@ -3,7 +3,7 @@ import { agentReviews, enqueueAgentReview, startStackReview } from "$lib/review/
 import { previewEmit } from "$lib/services/codexEvents.svelte";
 import { commands } from "$lib/services/homeRouting";
 import { seedPreviewDesk } from "$lib/services/preview/desk";
-import { deskRepository, inboxPr, prCheckout } from "$lib/services/preview/factories";
+import { deskRepository, inboxPr } from "$lib/services/preview/factories";
 import type { AgentReviewRequest, CheckoutTarget, InboxPr, ThreadDetail } from "$lib/types";
 
 vi.mock("$lib/services/homeRouting", async (importOriginal) => {
@@ -61,13 +61,22 @@ describe("the agent review queue", () => {
     const prs = [412, 415, 418].map((number) =>
       inboxPr({ number, title: `PR ${number}`, headRef: `feature-${number}` }),
     );
-    // Each checked out: an agent review works in the PR's worktree.
-    const checkouts = prs.map((pr) => prCheckout(pr.number, { path: `/wt/pr-${pr.number}` }));
+    // None checked out: an agent review works in a worktree of its own.
     seedPreviewDesk({
-      repositories: [deskRepository("ciaran/codex-custom", { repository: { path: repoDir }, prs, checkouts })],
+      repositories: [deskRepository("ciaran/codex-custom", { repository: { path: repoDir }, prs })],
     });
     vi.mocked(commands.startThread).mockClear();
     vi.mocked(commands.startTurn).mockClear();
+  });
+
+  it("starts a run in the worktree the desk made for it, filed under its PR with no worktree to continue in", async () => {
+    const review = await enqueueAgentReview(repoDir, request(412));
+
+    await vi.waitFor(() => expect(commands.startTurn).toHaveBeenCalledOnce());
+    expect(vi.mocked(commands.startThread).mock.calls[0][0]).toBe(`${repoDir}/.preview-review-worktrees/${review.id}`);
+    const threadId = (await vi.mocked(commands.startThread).mock.results[0].value).id as string;
+    const links = await commands.reviewPrLinks();
+    expect(links.find((link) => link.threadId === threadId)).toMatchObject({ prNumber: 412, checkoutPath: null });
   });
 
   it("runs two reviews at a time and starts the next when one finishes with its findings", async () => {

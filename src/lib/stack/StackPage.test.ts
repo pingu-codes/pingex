@@ -242,9 +242,18 @@ describe("the page's own guards", () => {
     const button = screen.getByRole("button", { name: /Review whole stack/ });
     fireEvent.click(button);
     fireEvent.click(button);
+    // One Start review dialog for the stack, however often it is asked for.
+    const start = await screen.findAllByRole("button", { name: "Start review" });
+    expect(start).toHaveLength(1);
+    expect(screen.getByText(/one review, bottom first/)).toBeInTheDocument();
+    fireEvent.input(screen.getByRole("textbox", { name: "Extra instructions" }), {
+      target: { value: "Ignore the generated files." },
+    });
+    fireEvent.click(start[0]);
     await waitFor(() => expect(screen.getByRole("button", { name: /Queuing review/ })).toBeDisabled());
     await waitFor(() => expect(enqueue).toHaveBeenCalled());
     expect(enqueue).toHaveBeenCalledOnce();
+    expect(enqueue.mock.calls[0][1].extraInstructions).toBe("Ignore the generated files.");
     finish();
     await waitFor(() => expect(screen.getByRole("button", { name: /Review whole stack/ })).toBeEnabled());
   });

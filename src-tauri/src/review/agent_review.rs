@@ -59,6 +59,10 @@ pub(crate) struct AgentReviewRequest {
     pub(crate) keep_drafts: bool,
     /// Queue a re-run, of only the new commits, when the PR's head moves.
     pub(crate) rerun_on_new_commits: bool,
+    /// What the reviewer typed for this run, on top of the focus areas.
+    /// Not a Review rule: it holds for this request and its re-runs only.
+    #[serde(default)]
+    pub(crate) extra_instructions: String,
 }
 
 impl AgentReviewRequest {

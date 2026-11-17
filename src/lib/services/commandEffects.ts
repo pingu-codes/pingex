@@ -153,6 +153,7 @@ export const EFFECTS: Record<AnnouncedCommand, CommandEffect> = {
   reviewCheckOutThreadCommit: GIT,
   reviewRemovePrWorktree: GIT,
   reviewRunCheckoutSetup: GIT,
+  reviewPrepareAgentReviewWorktree: GIT,
 
   reviewSetRepositoryAccount: { changes: ["account"] },
   reviewSwitchGithubAccount: { changes: ["account"] },

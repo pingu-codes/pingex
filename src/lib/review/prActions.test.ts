@@ -39,7 +39,6 @@ describe("prMenuEntries", () => {
     baseRef: "main",
     merge: mergeEntries(options({})),
     canUpdateBranch: false,
-    agentReviewHint: null,
     running: null,
     ...fields,
   });
@@ -93,11 +92,8 @@ describe("prMenuEntries", () => {
     expect(find(prMenuEntries(context({ running: "merge" })), "merge")).toMatchObject({ label: "Merging…" });
   });
 
-  it("holds Start agent review until the PR is checked out", () => {
-    expect(find(prMenuEntries(context({ agentReviewHint: "Check out first" })), "agentReview")).toMatchObject({
-      disabled: true,
-      title: "Check out first",
-    });
+  it("offers Start agent review whether or not the PR is checked out", () => {
+    expect(find(prMenuEntries(context()), "agentReview")).not.toHaveProperty("disabled");
   });
 });
 

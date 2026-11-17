@@ -67,8 +67,6 @@ export type PrMenuContext = {
   /** Update branch is offered: the PR is behind its base and in no stack
    *  (a stack's PRs move with Restack). */
   canUpdateBranch: boolean;
-  /** Why Start agent review can't run yet (the PR isn't checked out). */
-  agentReviewHint: string | null;
   /** The menu id of the PR action running now. */
   running: string | null;
 };
@@ -106,8 +104,6 @@ export function prMenuEntries(context: PrMenuContext): MenuEntry[] {
     {
       id: "agentReview",
       label: ACTION_LABELS.startAgentReview,
-      disabled: !!context.agentReviewHint,
-      title: context.agentReviewHint ?? undefined,
     },
     { kind: "separator" },
     mergeEntry(context),

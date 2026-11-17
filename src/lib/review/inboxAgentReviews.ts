@@ -1,14 +1,12 @@
 // The inbox's "Start agent review": the Start review dialog for one PR, and
 // a review per PR, without asking, for a multi-select batch
-// (`InboxHandlers.startAgentReviews`). An agent review works in the PR's
-// worktree, so the PR is checked out first; the inbox offers it only then.
+// (`InboxHandlers.startAgentReviews`). An agent review brings its own
+// throwaway worktree, so the PR need not be checked out.
 
 import { openDialog } from "$lib/app/dialogs.svelte";
 import type { InboxHandlers } from "$lib/inbox/handlers";
 import { defaultRequest, enqueueAgentReview, reviewTarget } from "$lib/review/agentReviews.svelte";
-import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
 import StartReviewDialog from "$lib/review/StartReviewDialog.svelte";
-import { commands } from "$lib/services/homeRouting";
 import { toastError, toaster, toastFailure } from "$lib/toaster";
 import type { InboxPr } from "$lib/types";
 import { errorMessage } from "$lib/utils/errors";
@@ -33,15 +31,9 @@ export function agentReviewHandlers(
       }
       const [pr] = prs;
       try {
-        const checkout = await commands.reviewPrCheckout(repoDir, pr.number);
-        if (!checkout) {
-          toastError(`${CHECK_OUT_FIRST}: #${pr.number} isn't checked out`);
-          return;
-        }
         const result = await openDialog(StartReviewDialog, {
-          pr,
-          target: reviewTarget(repoDir, pr),
-          worktreePath: checkout.path,
+          prs: [pr],
+          targets: [reviewTarget(repoDir, pr)],
         });
         if (!result) return;
         if (result.kind === "open") {

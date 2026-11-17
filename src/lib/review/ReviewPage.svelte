@@ -151,7 +151,7 @@
   const review = new PrUnderReview({ repoDir, number, pending, viewer: () => viewer });
   const { viewed } = review.files;
   // svelte-ignore state_referenced_locally -- likewise.
-  const manage = new PrManagement({ review, checkoutHint: () => checkoutHint, people: () => people });
+  const manage = new PrManagement({ review, people: () => people });
   const detail = $derived(review.detail);
   // How far GitHub's head is behind GitHub's base tip, for the header badge.
   const behindQuery = query("reviewPrsBehind", () =>

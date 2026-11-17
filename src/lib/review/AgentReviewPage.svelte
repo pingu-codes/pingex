@@ -126,12 +126,16 @@
   const threadLinks = $derived(
     Object.values(prLinks.byThread).filter((link) => link.prNumber === number && link.repoKey === repoDir),
   );
+  /** Threads Ask agent and Hand to agent can continue: those with a worktree
+   *  still to run in. An agent review's own went when the run ended. */
   const prThreads = $derived<HandTarget[]>(
-    threadLinks.map((link) => ({
-      id: link.threadId,
-      label: threadById(link.threadId)?.title || `Thread ${link.threadId.slice(0, 8)}`,
-      hint: activeTurns.list.includes(link.threadId) ? "running" : undefined,
-    })),
+    threadLinks
+      .filter((link) => link.checkoutPath !== null)
+      .map((link) => ({
+        id: link.threadId,
+        label: threadById(link.threadId)?.title || `Thread ${link.threadId.slice(0, 8)}`,
+        hint: activeTurns.list.includes(link.threadId) ? "running" : undefined,
+      })),
   );
 
   onMount(() => {

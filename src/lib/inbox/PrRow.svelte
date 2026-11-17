@@ -319,8 +319,7 @@
             type="button"
             class="row-action size-[22px] group-hover/pr:opacity-100 group-focus/pr:opacity-100"
             aria-label={ACTION_LABELS.startAgentReview}
-            label={checkedOut ? `${ACTION_LABELS.startAgentReview} (R)` : CHECK_OUT_FIRST}
-            disabled={!checkedOut}
+            label={`${ACTION_LABELS.startAgentReview} (R)`}
             onclick={() => onAction("agentReview")}
           >
             <Sparkles size={12} />

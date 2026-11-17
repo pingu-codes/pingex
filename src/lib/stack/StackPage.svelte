@@ -25,10 +25,12 @@
   import TooltipButton from "$lib/components/TooltipButton.svelte";
   import { inboxes } from "$lib/inbox/inboxStore.svelte";
   import { ACTION_LABELS } from "$lib/review/actions";
+  import { reviewTarget } from "$lib/review/agentReviews.svelte";
   import { ensurePrLinks, prLinks } from "$lib/review/prLinks.svelte";
   import { CHECK_OUT_FIRST } from "$lib/review/prOnDisk";
   import ReviewView from "$lib/review/ReviewView.svelte";
   import { loadStackTreeCollapsed, saveStackTreeCollapsed } from "$lib/review/reviewPrefs";
+  import StartReviewDialog from "$lib/review/StartReviewDialog.svelte";
   import { prefetch } from "$lib/services/queryCache.svelte";
   import BaseRow from "$lib/stack/BaseRow.svelte";
   import BranchNameDialog from "$lib/stack/BranchNameDialog.svelte";
@@ -137,9 +139,32 @@
   /** "New thread" here: a draft in the stack's worktree, once the stack is
    *  checked out. */
   function newThreadInStack(): void {
-    const path = [...(stack.checkouts?.values() ?? [])][0]?.path ?? stack.overview?.worktree?.path;
+    const path = stackWorktreePath();
     if (path && stack.checkedOut) newThreadInDir(path);
     else toastError(`${CHECK_OUT_FIRST}: the stack isn't checked out`);
+  }
+
+  /** Start review is open for the stack. */
+  let choosingReview = false;
+
+  /** The stack's worktree, where its threads work. */
+  function stackWorktreePath(): string | undefined {
+    return [...(stack.checkouts?.values() ?? [])][0]?.path ?? stack.overview?.worktree?.path;
+  }
+
+  /** "Review whole stack": Start review for the stack, then one run over
+   *  its open PRs as the dialog asked. */
+  async function reviewWholeStack(): Promise<void> {
+    const prs = stack.reviewPrs;
+    if (prs.length === 0 || choosingReview) return;
+    choosingReview = true;
+    const result = await openDialog(StartReviewDialog, {
+      prs,
+      targets: prs.map((pr) => reviewTarget(repoDir, pr)),
+    }).finally(() => (choosingReview = false));
+    if (result?.kind !== "start") return;
+    const { targets: _targets, ...settings } = result.request;
+    await stack.reviewWhole(settings);
   }
 
   onMount(() => providePageThread("stack", newThreadInStack));
@@ -368,10 +393,9 @@
       <button
         type="button"
         class="btn btn-sm text-xs {stack.theirs ? "preset-filled-primary-500" : "hover:preset-tonal"}"
-        disabled={openPrs.length === 0 || stack.busy !== null || stack.reviewing || !!stack.checkoutHint}
+        disabled={openPrs.length === 0 || stack.busy !== null || stack.reviewing}
         aria-busy={stack.reviewing}
-        title={stack.checkoutHint ?? undefined}
-        onclick={() => void stack.reviewWhole()}
+        onclick={() => void reviewWholeStack()}
       >
         {#if stack.reviewing}
           <RefreshIcon spinning size={14} />Queuing review…

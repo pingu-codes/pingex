@@ -3,7 +3,7 @@
 // backend's queue limit (`review/desk/agent_reviews.rs`) and a small reading
 // of the findings contract.
 
-import type { AgentReview, AgentReviewRequest, Finding, ReviewRule } from "$lib/types";
+import type { AgentReview, AgentReviewRequest, Finding, PrLink, ReviewRule } from "$lib/types";
 import type { DeskCommands } from "./commands";
 import { desk, deskPrDetail, deskRepo } from "./desk";
 
@@ -38,10 +38,6 @@ function find(id: string): AgentReview {
 function enqueue(repoDir: string, request: AgentReviewRequest, sinceSha: string | null = null): AgentReview {
   if (request.targets.length === 0) throw new Error("Pick a pull request to review");
   const top = request.targets.at(-1);
-  // The agent works in the PR's worktree, as `agent_reviews::enqueue` insists.
-  if (top && !desk().checkouts.has(`${repoDir}#${top.number}`)) {
-    throw new Error(`Check out #${top.number} before an agent review`);
-  }
   const created = review({
     id: `ar-preview-${++desk().next}`,
     repoDir,
@@ -109,9 +105,27 @@ export const agentReviewCommands = {
     }
     return structuredClone(claimed);
   },
-  reviewAgentReviewStarted(_repoDir, id, threadId) {
-    find(id).threadId = threadId;
-    return null;
+  reviewAgentReviewStarted(repoDir, id, threadId) {
+    const entry = find(id);
+    entry.threadId = threadId;
+    // Filed under the PR with no worktree: the run's own goes when it ends.
+    const link: PrLink = {
+      threadId,
+      repoKey: repoDir,
+      prNumber: entry.number,
+      mine: entry.request.targets.at(-1)?.mine ?? false,
+      checkoutPath: null,
+      gitBranch: null,
+      startSha: entry.headSha,
+      createdAt: Math.floor(Date.now() / 1000),
+      closedAt: null,
+    };
+    desk().links.set(threadId, link);
+    return { ...link };
+  },
+  reviewPrepareAgentReviewWorktree(repoDir, id) {
+    find(id);
+    return `${repoDir}/.preview-review-worktrees/${id}`;
   },
   reviewAgentReviewPrompt(repoDir, id) {
     const entry = find(id);

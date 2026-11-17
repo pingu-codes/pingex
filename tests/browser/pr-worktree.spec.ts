@@ -77,7 +77,7 @@ test("A stack's PR checks out the whole stack, and every row of it shows the one
   await openInbox(page);
 
   const row = page.getByRole("listitem", { name: /^#403/ });
-  await expect(row.getByRole("button", { name: "Start agent review" })).toBeDisabled();
+  await expect(row.getByRole("button", { name: "Work on this PR" })).toBeDisabled();
   await row.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Check out #403" }).click();
 
@@ -88,7 +88,7 @@ test("A stack's PR checks out the whole stack, and every row of it shows the one
   await expect(
     page.getByRole("listitem", { name: /^#401/ }).locator("[data-worktree-state='elsewhere']"),
   ).toBeVisible();
-  await expect(row.getByRole("button", { name: "Start agent review" })).toBeEnabled();
+  await expect(row.getByRole("button", { name: "Work on this PR" })).toBeEnabled();
   await page.screenshot({ path: test.info().outputPath("stack-checked-out.png") });
 });
 

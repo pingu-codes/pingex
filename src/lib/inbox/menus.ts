@@ -41,8 +41,6 @@ export function prMenu(
       id: "agentReview",
       label: ACTION_LABELS.startAgentReview,
       shortcut: "R",
-      disabled: !checkout,
-      title: needsCheckout,
     },
     { kind: "separator" },
     { id: "copyBranch", label: "Copy branch name", shortcut: "CmdOrCtrl+Shift+C" },

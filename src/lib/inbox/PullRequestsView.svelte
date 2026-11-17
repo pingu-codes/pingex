@@ -354,7 +354,7 @@
   }
 
   /** The actions that run in the PR's worktree. */
-  const IN_WORKTREE = new Set(["newThread", "agentReview", "fixCi", "primary:fixCi", "primary:agentReview"]);
+  const IN_WORKTREE = new Set(["newThread", "fixCi", "primary:fixCi"]);
 
   function run(id: string, row: InboxRow, group: StackGroup | null) {
     const pr = row.pr;
@@ -700,8 +700,6 @@
         <button
           type="button"
           class="btn btn-sm text-[11px] preset-tonal"
-          disabled={!allSelectedCheckedOut}
-          title={allSelectedCheckedOut ? undefined : CHECK_OUT_FIRST}
           onclick={() => handlers.startAgentReviews(repoPath, selectedPrs)}
         >
           {ACTION_LABELS.startAgentReviews}

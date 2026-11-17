@@ -323,10 +323,21 @@ first time a thread works in that repository. "This thread" compares against the
 _Avoid_: snapshot (fine in code), baseline, start commit (that is a **PR link**'s)
 
 **Agent review**:
-A review of a pull request by an agent, run as its own thread on any
-harness, in the PR's worktree, and filed under the PR. Its results come back
-as Findings.
+A review of a pull request, or of a whole Stack as one run, by an agent. It
+runs as its own thread on any harness, in a Review worktree, and is filed
+under the PR (a stack's top). Its results come back as Findings.
 _Avoid_: AI review, bot review, "Ask Codex" (the older composer pre-fill)
+
+**Review worktree**:
+The throwaway worktree one Agent review runs in, detached at the head under
+review. Pingex makes it when the run starts and removes it, with anything the
+agent left there, when the run ends (ADR 0009). No PR has to be checked out.
+_Avoid_: temporary worktree (that is a thread's, on a `codex/tmp-*` branch), PR worktree
+
+**Extra instructions**:
+What the reviewer typed in Start review for one Agent review, on top of its
+focus areas. They hold for that run and its re-runs, unlike a Review rule.
+_Avoid_: review instructions, review rule
 
 **Finding**:
 One issue an Agent review reports, at a file and line, with a severity. Only

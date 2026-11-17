@@ -98,7 +98,7 @@ routes would have kept all six, so all but one go.
 ## Consequences
 
 - An agent review, and Ask agent, need the PR checked out. A re-run on new
-  commits waits for a PR that isn't.
+  commits waits for a PR that isn't. (Agent reviews no longer do: ADR 0009.)
 - The migration marks every stored worktree that wasn't a `pr/<n>` worktree
   as adopted. Those, including stack and own-PR worktrees Pingex made before,
   are never removed by cleanup.

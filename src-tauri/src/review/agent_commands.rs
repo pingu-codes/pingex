@@ -11,6 +11,7 @@ use super::checkout_types::CheckoutTarget;
 use super::desk::{self, ReviewDesk};
 use super::findings::{DismissReason, Finding, FindingState};
 use super::github::GhCli;
+use crate::storage::PrLink;
 use crate::AppState;
 
 fn desk(window: &crate::HomeWindow, state: &State<'_, AppState>, repo_dir: String) -> ReviewDesk {
@@ -72,9 +73,23 @@ pub(crate) async fn review_agent_review_started(
     thread_id: String,
     window: crate::HomeWindow,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<PrLink, String> {
     desk(&window, &state, repo_dir)
         .agent_review_started(id, thread_id)
+        .await
+}
+
+/// Make run `id` its throwaway worktree, and return where it is.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_prepare_agent_review_worktree(
+    repo_dir: String,
+    id: String,
+    window: crate::HomeWindow,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    desk(&window, &state, repo_dir)
+        .prepare_agent_review_worktree(id)
         .await
 }
 

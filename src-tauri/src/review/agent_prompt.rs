@@ -1,36 +1,30 @@
-//! The first message of an agent review: what the PR changes, what has been
-//! said about it, what to look for, and the findings contract
-//! (`review::findings`, ADR 0006). Pure: the desk gathers the parts.
+//! The first message of an agent review: which commits the PR spans and
+//! which files it touches, what has been said about it, what to look for,
+//! and the findings contract (`review::findings`, ADR 0006). It carries no
+//! source: the agent reads the diff in its worktree, a file at a time, so a
+//! large PR does not fill its context before it starts. Pure: the desk
+//! gathers the parts.
 
 use std::fmt::Write;
 
 use super::agent_review::{AgentReviewRequest, FocusArea};
-use super::checkout_types::PrCheckout;
 use super::findings::Finding;
 use super::types::PrDetail;
-
-/// Full file contents at head go in until this many bytes; the rest are
-/// named so the agent can read them itself.
-pub(crate) const FILE_BUDGET: usize = 120_000;
 
 /// What a re-run reviews instead of the whole PR.
 pub(crate) struct SinceLastRun<'a> {
     /// The head the last run reviewed.
     pub(crate) sha: &'a str,
-    /// `sha..head`, as a patch.
-    pub(crate) patch: &'a str,
 }
 
 pub(crate) struct PromptInput<'a> {
     pub(crate) request: &'a AgentReviewRequest,
     /// The PRs under review, in the request's order.
     pub(crate) prs: &'a [PrDetail],
-    /// The worktree the agent runs in, as it is now.
-    pub(crate) checkout: Option<&'a PrCheckout>,
-    /// `(path, contents)` of changed files at head, within the budget.
-    pub(crate) files_at_head: &'a [(String, String)],
-    /// Changed files left out for the budget, or unreadable.
-    pub(crate) files_left_out: &'a [String],
+    /// The commit the run's worktree is detached at.
+    pub(crate) worktree_head: &'a str,
+    /// The setup command that ran in the worktree, when "Run tests" asked.
+    pub(crate) setup: Option<&'a str>,
     /// The repository's review rules.
     pub(crate) rules: &'a [String],
     /// Findings the reviewer dismissed on the previous run.
@@ -74,6 +68,14 @@ pub(crate) fn agent_review_prompt(input: &PromptInput<'_>) -> String {
         if !input.request.focus.contains(&FocusArea::RunTests) {
             out.push_str("- Do not run tests.\n");
         }
+    }
+
+    let instructions = input.request.extra_instructions.trim();
+    if !instructions.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n## Instructions from the reviewer for this run\n\n{instructions}"
+        );
     }
 
     if !input.rules.is_empty() {
@@ -170,74 +172,69 @@ pub(crate) fn agent_review_prompt(input: &PromptInput<'_>) -> String {
             }
         }
         if input.since.is_none() {
-            out.push_str("\n### Patch\n\n```diff\n");
-            for file in &pr.files {
-                if file.patch_truncated || file.patch.is_empty() {
-                    let _ = writeln!(out, "# {} ({}, no text diff)", file.path, file.status);
-                } else {
-                    let _ = writeln!(out, "# {}", file.path);
-                    out.push_str(file.patch.trim_end());
-                    out.push('\n');
-                }
-            }
-            out.push_str("```\n");
-        }
-    }
-
-    if let Some(since) = &input.since {
-        let _ = writeln!(
-            out,
-            "\n## New commits since the last review\n\nThe last run reviewed {}. Review only what changed since:\n\n```diff\n{}\n```",
-            since.sha,
-            since.patch.trim_end()
-        );
-    }
-
-    if !input.files_at_head.is_empty() || !input.files_left_out.is_empty() {
-        out.push_str("\n## Changed files at the head\n");
-        for (path, text) in input.files_at_head {
-            let _ = writeln!(out, "\n### {path}\n\n```\n{}\n```", text.trim_end());
-        }
-        if !input.files_left_out.is_empty() {
             let _ = writeln!(
                 out,
-                "\nNot included here, read them if you need to: {}.",
-                input.files_left_out.join(", ")
+                "\n### Changes\n\nRead the diff in the worktree, a file at a time where it is large:\n\n    git diff {}...{} -- <path>\n",
+                pr.base_sha, pr.head_sha
             );
+            for file in &pr.files {
+                let from = file
+                    .old_path
+                    .as_deref()
+                    .map(|old| format!(" from {old}"))
+                    .unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "- {} ({}{from}, +{} -{})",
+                    file.path, file.status, file.additions, file.deletions
+                );
+            }
+            if pr.files_truncated {
+                out.push_str(
+                    "- More files than are listed here; `git diff --stat` names them all.\n",
+                );
+            }
         }
+    }
+
+    if let (Some(since), Some(head)) = (&input.since, input.prs.last()) {
+        let _ = writeln!(
+            out,
+            "\n## New commits since the last review\n\nThe last run reviewed {}. Review only what changed since:\n\n    git diff {} {}",
+            since.sha, since.sha, head.head_sha
+        );
     }
 
     out.push_str(&contract(stack));
     out
 }
 
-/// Where the agent is and what it may do there.
+/// Where the agent is and what it may do there: a throwaway worktree no
+/// one else works in, gone when the run ends.
 fn workspace_note(input: &PromptInput<'_>) -> String {
-    let mut note = String::from("The working directory is a git worktree of this PR");
-    if let Some(branch) = input
-        .checkout
-        .and_then(|checkout| checkout.git_branch.as_ref())
-    {
-        let _ = write!(note, ", on the local branch `{branch}`");
-    }
-    match input.checkout {
-        Some(checkout) if checkout.ahead > 0 || checkout.behind > 0 => {
-            let _ = write!(
-                note,
-                ". It has {} local commit(s) the PR does not, and lacks {} commit(s) from the PR's head",
-                checkout.ahead, checkout.behind
-            );
-        }
-        Some(_) => note.push_str(", at the PR's head"),
-        None => {}
-    }
-    note.push_str(".\n\nYou can build, run, benchmark and write scratch files here. If trying a change helps you check something, make it and say so in your reasoning. Commits stay local unless you are asked to push.\n");
-    let mine = input
+    let top = input
         .request
         .filed_under()
-        .is_some_and(|target| target.mine);
-    if !mine {
-        note.push_str("Do not push: this is someone else's pull request.\n");
+        .map(|target| format!("#{}", target.number))
+        .unwrap_or_else(|| "the pull request".to_string());
+    let mut note = format!(
+        "The working directory is a temporary git worktree made for this review, detached at the head of {top} ({})",
+        input.worktree_head
+    );
+    if input.prs.len() > 1 {
+        note.push_str(", the top of the stack, which holds the commits of the PRs below it");
+    }
+    note.push_str(
+        ". It is removed when the review ends, with anything written or committed in it. Nothing you do here reaches the pull request, and you must not push.\n\n\
+You can build, run, benchmark and write scratch files here. If trying a change helps you check something, make it and say so in your reasoning. ",
+    );
+    match input.setup {
+        Some(command) => {
+            let _ = writeln!(note, "Dependencies are installed: `{command}` has run here.");
+        }
+        None => note.push_str(
+            "Dependencies are not installed here; install them only if checking something needs it.\n",
+        ),
     }
     note.push_str("Report findings against the PR's head, not your local edits: use the head's line numbers even if you changed files here.\n");
     note

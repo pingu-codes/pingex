@@ -1,8 +1,9 @@
 //! The PR link on threads: which PR a thread is about, and where it started
 //! (worktree, git branch, start commit).
 //!
-//! Every PR thread starts in the PR's worktree, so a link is made only for a
-//! checked-out PR. The PR decides where the sidebar groups a thread; the
+//! Every PR thread a person starts runs in the PR's worktree, so `link_thread`
+//! links only a checked-out PR. An agent review's thread is linked by its
+//! run instead, with no worktree (`agent_reviews::agent_review_started`). The PR decides where the sidebar groups a thread; the
 //! worktree decides where it runs. "Move to PR" changes only the PR, never
 //! the recorded start.
 

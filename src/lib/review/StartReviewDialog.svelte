@@ -13,25 +13,25 @@
   import { DEFAULT_FOCUS, defaultReviewHarness, installedHarnesses } from "$lib/review/agentReviews.svelte";
   import type { CheckoutTarget, FocusArea, HarnessKind, InboxPr } from "$lib/types";
   import { harnessLabel } from "$lib/utils/capabilities";
+
   /**
-   * Start review on a checked-out PR: the harness, focus areas and how
-   * Findings come back. The agent works in the PR's worktree, where it can
-   * build, run tests and measure; the dialog says where that is.
+   * Start review on a checked-out PR, or on a whole stack as one run: the
+   * harness, focus areas, what else the reviewer wants looked at, and how
+   * Findings come back. The agent works in a throwaway worktree at the
+   * head, so nothing has to be checked out and no worktree of the
+   * reviewer's is touched.
    */
-  import { basename } from "$lib/utils/path";
 
   let {
-    pr,
-    target,
-    worktreePath,
+    prs,
+    targets,
     harnesses = installedHarnesses(),
     close,
   }: {
-    pr: InboxPr;
-    /** The PR as what the review runs on. */
-    target: CheckoutTarget;
-    /** The PR's worktree, where the agent works. */
-    worktreePath: string;
+    /** One PR, or a stack's open PRs bottom first. */
+    prs: InboxPr[];
+    /** The same PRs as what the review runs on. */
+    targets: CheckoutTarget[];
     /** The harnesses to offer: what this Home has installed. */
     harnesses?: HarnessKind[];
     close: DialogClose<StartReviewResult>;
@@ -51,8 +51,16 @@
   let focus = $state<FocusArea[]>([...DEFAULT_FOCUS]);
   let keepDrafts = $state(true);
   let rerun = $state(false);
+  let instructions = $state("");
 
-  const subtitle = $derived(`${pr.author} · ${pr.title} · +${pr.additions} −${pr.deletions}`);
+  const wholeStack = $derived(prs.length > 1);
+  /** The PR the review is filed under: the top of a stack. */
+  const filedUnder = $derived(prs[prs.length - 1]);
+  const subtitle = $derived(
+    wholeStack
+      ? `${prs.map((pr) => `#${pr.number}`).join(", ")} · one review, bottom first`
+      : `${filedUnder.author} · ${filedUnder.title} · +${filedUnder.additions} −${filedUnder.deletions}`,
+  );
 
   function toggleFocus(area: FocusArea) {
     if (focus.includes(area)) {
@@ -66,24 +74,30 @@
     close({
       kind: "start",
       request: {
-        targets: [target],
+        targets,
         harness,
-        focus,
+        // A plain array: the request outlives the dialog's state.
+        focus: [...focus],
         keepDrafts,
         rerunOnNewCommits: rerun,
+        extraInstructions: instructions.trim(),
       },
     });
   }
 </script>
 
-<DialogShell title="Review #{pr.number}" {subtitle} width={540} onClose={() => close()}>
+<DialogShell
+  title={wholeStack ? "Review whole stack" : `Review #${filedUnder.number}`}
+  {subtitle}
+  width={540}
+  onClose={() => close()}
+>
   <div class="mt-4 flex flex-col gap-4 text-xs">
     <p class="text-surface-500">
-      Works in the PR's worktree,
-      <span class="font-mono" title={worktreePath}>{basename(worktreePath)}</span>, where the agent can build, run tests
-      and measure.
-      {#if !target.mine}
-        Nothing reaches their branch until you push.
+      Works in a temporary worktree at {wholeStack ? "the top PR's head" : "the PR's head"}, where the agent can build
+      and measure. It is removed when the review ends, and your own worktrees are left alone.
+      {#if focus.includes("runTests")}
+        The repository's setup command runs there first.
       {/if}
     </p>
 
@@ -96,7 +110,7 @@
           options={harnesses.map((kind) => ({ value: kind, label: harnessLabel(kind) }))}
           onChange={(next) => (harness = next)}
         />
-        <span class="text-surface-500">Runs as its own thread, filed under #{pr.number}</span>
+        <span class="text-surface-500">Runs as its own thread, filed under #{filedUnder.number}</span>
       </div>
       <div class="flex flex-wrap gap-1.5">
         {#each FOCUS as option (option.value)}
@@ -111,6 +125,16 @@
         {/each}
       </div>
     </div>
+
+    <label class="flex flex-col gap-1.5">
+      <span class="eyebrow">Extra instructions</span>
+      <textarea
+        class="field resize-none text-[13px]"
+        rows="3"
+        placeholder="Anything else to look for or leave alone in this run"
+        bind:value={instructions}
+      ></textarea>
+    </label>
 
     <div class="panel-card">
       <div class="flex items-center justify-between gap-4 px-3 py-2.5">
@@ -133,9 +157,11 @@
 
   {#snippet footer()}
     <button type="button" class="btn btn-sm hover:preset-tonal" onclick={() => close()}>Cancel</button>
-    <button type="button" class="btn btn-sm preset-tonal" onclick={() => close({ kind: "open" })}>
-      Open without agent
-    </button>
+    {#if !wholeStack}
+      <button type="button" class="btn btn-sm preset-tonal" onclick={() => close({ kind: "open" })}>
+        Open without agent
+      </button>
+    {/if}
     <button type="button" class="btn btn-sm preset-filled-primary-500" onclick={start}>Start review</button>
   {/snippet}
 </DialogShell>

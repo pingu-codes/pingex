@@ -25,7 +25,7 @@
 import { untrack } from "svelte";
 import { projects } from "$lib/app/appData.svelte";
 import { inboxes, resyncInbox, syncInbox } from "$lib/inbox/inboxStore.svelte";
-import { startStackReview } from "$lib/review/agentReviews.svelte";
+import { type ReviewSettings, startStackReview } from "$lib/review/agentReviews.svelte";
 import { hasNewCommits } from "$lib/review/checkoutSync";
 import { CHECK_OUT_FIRST, checkOut, runningIn, switchToPr, update } from "$lib/review/prOnDisk";
 import { linkOrDelete } from "$lib/review/prThreadLink";
@@ -45,6 +45,7 @@ import { nameFromOpening } from "$lib/thread/draftThread.svelte";
 import { toastError, toaster, toastFailure } from "$lib/toaster";
 import type {
   Inbox,
+  InboxPr,
   PrCheckout,
   RestackPlan,
   RestackProgress,
@@ -461,14 +462,22 @@ export class StackUnderWork {
     return this.#reviewing;
   }
 
+  /** The open PRs Review whole stack covers, bottom first, as the inbox
+   *  has them. */
+  get reviewPrs(): InboxPr[] {
+    return this.#openPrs.flatMap((pr) => this.#prByNumber.get(pr.number) ?? []);
+  }
+
   /** One agent review over the open PRs, bottom first, filed under the top
-   *  one. A second call while one is queuing starts nothing. */
-  async reviewWhole(): Promise<void> {
-    const prs = this.#openPrs.flatMap((pr) => this.#prByNumber.get(pr.number) ?? []);
-    if (this.#reviewing || prs.length === 0 || !this.#refuseUnlessCheckedOut()) return;
+   *  one, as `settings` (Start review's choices) asks. A second call while
+   *  one is queuing starts nothing. */
+  async reviewWhole(settings: ReviewSettings = {}): Promise<void> {
+    const prs = this.reviewPrs;
+    // No checkout needed: the run works in a worktree of its own.
+    if (this.#reviewing || prs.length === 0) return;
     this.#reviewing = true;
     try {
-      await startStackReview(this.repoDir, prs);
+      await startStackReview(this.repoDir, prs, settings);
       toaster.success({
         title: "Stack review queued",
         description: `One agent review over ${prs.map((pr) => `#${pr.number}`).join(", ")}, filed under #${prs.at(-1)?.number}.`,
