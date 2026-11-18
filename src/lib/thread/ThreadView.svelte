@@ -33,6 +33,7 @@
   import GoalBanner from "$lib/thread/GoalBanner.svelte";
   import { goalCommands } from "$lib/thread/goalCommands";
   import { cwdBelongsTo } from "$lib/thread/handoff";
+  import type { MenuChangesScope } from "$lib/thread/menuChanges";
   import { messageText } from "$lib/thread/messageText";
   import { isPendingEditTurn, versionsForTurn } from "$lib/thread/messageVersions";
   import { planText } from "$lib/thread/planText";
@@ -61,6 +62,7 @@
   import { toastError } from "$lib/toaster";
   import type {
     BootstrapData,
+    ChangesScope,
     FileUpdateChange,
     PromptPart,
     QueuedSubmission,
@@ -114,7 +116,10 @@
     /** Thread-level slash commands from the composer (new, fork, archive, rename). */
     onCommand?: (command: SlashCommandId, threadId: string | null) => void;
     /** Open the thread's Changes page, on a file or a segment. */
-    onOpenChanges?: (threadId: string, options: { path?: string | null; segment?: string | null }) => void;
+    onOpenChanges?: (
+      threadId: string,
+      options: { path?: string | null; segment?: string | null; scope?: ChangesScope | null },
+    ) => void;
     onSelectThread?: (id: string) => void;
     /** Open a subagent thread; the full detail lets the app navigate to
      *  subagents that bootstrap hasn't picked up yet (e.g. mid plan mode). */
@@ -424,12 +429,13 @@
   /** Where the thread works: a workspace's hub, else the thread's own directory. */
   const workDir = $derived(workspaceId ? cwd : thread?.cwd || cwd);
 
-  /** The thread's changes for the overview, the same read the Changes page
-   *  opens on. A finished turn and window focus mark it stale
-   *  (`app/listeners.svelte.ts`); while the agent works, each edit or command
-   *  it finishes does. */
+  /** The thread's changes for the overview: this thread's, or the working
+   *  tree's (the menu toggles), the same read the Changes page opens on. A
+   *  finished turn and window focus mark it stale (`app/listeners.svelte.ts`);
+   *  while the agent works, each edit or command it finishes does. */
+  let changesScope = $state<MenuChangesScope>("thread");
   const changesQuery = query("gitThreadChanges", () =>
-    liveThreadId ? [liveThreadId, thread?.cwd ?? null, "branch" as const] : null,
+    liveThreadId ? [liveThreadId, thread?.cwd ?? null, changesScope] : null,
   );
   const threadChanges = $derived(changesQuery.value ?? null);
   const changesRefresh = new RefreshScheduler(() => invalidate({ names: ["gitThreadChanges"] }));
@@ -500,7 +506,7 @@
 
   /** `/diff` — the Changes page, on the working tree. */
   function showWorkingDiff() {
-    if (liveThreadId) onOpenChanges?.(liveThreadId, { segment: "uncommitted" });
+    if (liveThreadId) onOpenChanges?.(liveThreadId, { scope: "status" });
   }
 
   /** Commands a draft can answer. `/review` and `/goal` are here deliberately:
@@ -646,7 +652,9 @@
           onShowSources={() => (panelView = { kind: "sources", queries: sourceQueries })}
           onShowSideQuestions={() => (panelView = { kind: "side" })}
           changes={threadChanges}
-          onShowChanges={(path) => liveThreadId && onOpenChanges?.(liveThreadId, { path })}
+          {changesScope}
+          onChangesScope={(scope) => (changesScope = scope)}
+          onShowChanges={(path) => liveThreadId && onOpenChanges?.(liveThreadId, { path, scope: changesScope })}
           onShowFiles={() => (panelView = { kind: "files" })}
           onShowMessageLog={() => (panelView = { kind: "messageLog" })}
           onShowStatus={() => (panelView = { kind: "status" })}

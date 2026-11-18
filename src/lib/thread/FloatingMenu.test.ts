@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
@@ -12,21 +12,18 @@ const change = (path: string, kind = "update"): FileUpdateChange => ({
 });
 
 /** A thread outside any Git repository: the menu lists the edits it reported. */
-const noRepository: ThreadChanges = { scope: "branch", repos: [], snapshotAt: null, readAt: 0 };
+const noRepository: ThreadChanges = { scope: "thread", repos: [], snapshotAt: null, readAt: 0 };
 
-function segment(id: string, current: boolean, paths: string[]): ChangeSegment {
+function segment(id: "thread" | "staged" | "unstaged", paths: string[]): ChangeSegment {
   return {
     id,
-    kind: id === "uncommitted" ? "uncommitted" : "stackPr",
+    kind: id,
     label: id,
     branch: null,
     prNumber: null,
     baseLabel: "origin/main",
     baseSha: "b".repeat(40),
     headSha: null,
-    current,
-    rewritten: false,
-    needsRestack: false,
     note: null,
     files: paths.map((path) => ({
       path,
@@ -36,7 +33,6 @@ function segment(id: string, current: boolean, paths: string[]): ChangeSegment {
       deletions: 1,
       binary: false,
       contentKey: path,
-      beforeThread: false,
     })),
     totalFiles: paths.length,
     truncated: false,
@@ -216,7 +212,7 @@ describe("FloatingMenu", () => {
     expect(onShowChanges).toHaveBeenCalledWith(null);
   });
 
-  it("lists the checked-out branch's files first, once each, from the thread's repositories", async () => {
+  it("lists each changed file once, from the thread's repositories", async () => {
     const user = userEvent.setup();
     const { onShowChanges } = setup({
       changes: {
@@ -229,7 +225,7 @@ describe("FloatingMenu", () => {
             headSha: null,
             inProgress: null,
             purpose: null,
-            segments: [segment("pr:1", false, ["below.ts"]), segment("uncommitted", true, ["now.ts", "below.ts"])],
+            segments: [segment("staged", ["now.ts"]), segment("unstaged", ["now.ts", "below.ts"])],
             error: null,
             note: null,
           },
@@ -242,6 +238,34 @@ describe("FloatingMenu", () => {
     expect(screen.queryByText("api.ts")).not.toBeInTheDocument();
     await user.click(screen.getByTitle("now.ts"));
     expect(onShowChanges).toHaveBeenCalledWith("now.ts");
+  });
+
+  it("toggles between this thread's changes and the working tree", async () => {
+    const user = userEvent.setup();
+    const onChangesScope = vi.fn();
+    const repo = (segments: ChangeSegment[], note: string | null = null) => ({
+      ...noRepository,
+      repos: [
+        {
+          root: "/repos/api",
+          label: "api",
+          branch: "feat",
+          headSha: null,
+          inProgress: null,
+          purpose: null,
+          segments,
+          error: null,
+          note,
+        },
+      ],
+    });
+    setup({ changes: repo([], "This thread's starting point is recorded from its next turn"), onChangesScope });
+    expect(screen.getByText("This thread's starting point is recorded from its next turn")).toBeInTheDocument();
+    const toggle = screen.getByRole("radiogroup", { name: "Which changes" });
+    expect(within(toggle).getByRole("radio", { name: "This thread" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(within(toggle).getByRole("radio", { name: "Git" }));
+    expect(onChangesScope).toHaveBeenCalledWith("status");
   });
 
   it("opens the status panel from the usage row instead of listing figures inline", async () => {

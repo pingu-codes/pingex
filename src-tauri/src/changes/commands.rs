@@ -7,11 +7,14 @@ use tauri::State;
 use turso::Database;
 
 use super::discover::{resolve_roots, thread_dirs, Repo};
-use super::listing::{committed_diff, working_diff};
-use super::segments::{branch_segments, inspect, thread_segments, PrHint, RepoFacts, RepoState};
-use super::{ChangesScope, RepoChanges, ThreadChanges};
+use super::listing::{committed_diff, staged_diff, unstaged_diff};
+use super::segments::{
+    branch_segment, inspect, status_segments, thread_segment, unpushed_segment, PrHint, RepoFacts,
+    RepoState, ThreadStart,
+};
+use super::{ChangesScope, RepoChanges, ThreadChanges, WorkingSide};
 use crate::review::types::{InboxPr, ShaDiff};
-use crate::storage::{self, PrLink, TipSnapshot};
+use crate::storage::{self, PrLink};
 use crate::util::host::Host;
 use crate::AppState;
 
@@ -65,13 +68,16 @@ pub(crate) async fn git_thread_changes(
         };
         work.push((repo, entry));
     }
-    let snapshot_at = work
-        .iter()
-        .filter_map(|(_, entry)| entry.as_ref().ok())
-        .filter_map(|(_, facts)| facts.snapshot.as_ref())
-        .map(|snapshot| snapshot.taken_at)
-        .filter(|at| *at > 0)
-        .min();
+    let snapshot_at = match scope {
+        ChangesScope::Thread => storage::read_start_trees(&database, &thread_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|start| start.taken_at)
+            .filter(|at| *at > 0)
+            .min(),
+        _ => None,
+    };
     let repos = tauri::async_runtime::spawn_blocking(move || {
         work.into_iter()
             .map(|(repo, entry)| build_repo(&host, repo, entry, scope))
@@ -105,19 +111,25 @@ fn build_repo(host: &Host, repo: Repo, entry: RepoEntry, scope: ChangesScope) ->
         }
     };
     let (segments, note) = match scope {
-        ChangesScope::Branch => (branch_segments(host, &state, &facts), None),
-        ChangesScope::Thread => match thread_segments(host, &state, &facts) {
-            Some(segments) => (segments, None),
+        ChangesScope::Thread => match &facts.start {
+            Some(start) => {
+                let (segment, note) = thread_segment(host, &state, start);
+                (segment.into_iter().collect(), note)
+            }
             None => (
-                // Without start tips, the working tree is all that can be
-                // told apart.
-                branch_segments(host, &state, &RepoFacts::default())
-                    .into_iter()
-                    .filter(|segment| segment.id == "uncommitted")
-                    .collect(),
-                Some("Branch tips are recorded from this thread's next turn".to_string()),
+                Vec::new(),
+                Some("This thread's starting point is recorded from its next turn".to_string()),
             ),
         },
+        ChangesScope::Status => (status_segments(host, &state), None),
+        ChangesScope::Unpushed => {
+            let (segment, note) = unpushed_segment(host, &state);
+            (segment.into_iter().collect(), note)
+        }
+        ChangesScope::Branch => (
+            branch_segment(host, &state, &facts).into_iter().collect(),
+            None,
+        ),
     };
     RepoChanges {
         root: repo.root,
@@ -132,8 +144,8 @@ fn build_repo(host: &Host, repo: Repo, entry: RepoEntry, scope: ChangesScope) ->
     }
 }
 
-/// The stack, PR and start tips Pingex knows for one repository. Every read
-/// is best effort: a missing fact only makes the split coarser.
+/// The stack, PR and starting point Pingex knows for one repository. Every
+/// read is best effort: a missing fact only makes the answer coarser.
 async fn facts_for(
     database: &Database,
     thread_id: &str,
@@ -158,44 +170,52 @@ async fn facts_for(
         }
         _ => link_here.map(|link| link.pr_number),
     };
-    let pr = pr_hint(database, state, number).await;
-    let (snapshot, partial_snapshot) = match scope {
-        ChangesScope::Branch => (None, false),
-        ChangesScope::Thread => {
-            match storage::read_tip_snapshot(database, thread_id, &repo.root)
-                .await
-                .ok()
-                .flatten()
-            {
-                Some(snapshot) => (Some(snapshot), false),
-                None => (link_here.and_then(link_snapshot), true),
-            }
-        }
+    let pr = match scope {
+        ChangesScope::Branch => pr_hint(database, state, number).await,
+        _ => None,
     };
-    RepoFacts {
-        purpose,
-        pr,
-        snapshot,
-        partial_snapshot,
+    let start = match scope {
+        ChangesScope::Thread => thread_start(database, thread_id, &repo.root, link_here).await,
+        _ => None,
+    };
+    RepoFacts { purpose, pr, start }
+}
+
+/// Where the thread started in `root`: its Start snapshot, else (for a thread
+/// from before snapshots) the commit its start tips or PR link name.
+async fn thread_start(
+    database: &Database,
+    thread_id: &str,
+    root: &str,
+    link: Option<&PrLink>,
+) -> Option<ThreadStart> {
+    if let Some(start) = storage::read_start_tree(database, thread_id, root)
+        .await
+        .ok()
+        .flatten()
+    {
+        return Some(ThreadStart {
+            commit: start.commit_sha,
+            skipped_large: start.skipped_large,
+            truncated: start.truncated,
+            approximate: false,
+        });
     }
+    let tips = storage::read_tip_snapshot(database, thread_id, root)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|tips| tips.head_sha);
+    let commit = tips.or_else(|| link.and_then(|link| link.start_sha.clone()))?;
+    Some(ThreadStart {
+        commit,
+        approximate: true,
+        ..ThreadStart::default()
+    })
 }
 
 fn same_path(a: &str, b: &str) -> bool {
     a.trim_end_matches(['/', '\\']) == b.trim_end_matches(['/', '\\'])
-}
-
-/// A PR thread made before start tips existed still knows the commit it
-/// started on.
-fn link_snapshot(link: &PrLink) -> Option<TipSnapshot> {
-    let (branch, sha) = (link.git_branch.as_ref()?, link.start_sha.as_ref()?);
-    Some(TipSnapshot {
-        root: link.checkout_path.clone().unwrap_or_default(),
-        head_sha: Some(sha.clone()),
-        head_branch: Some(branch.clone()),
-        dirty_paths: Vec::new(),
-        branches: vec![(format!("refs/heads/{branch}"), sha.clone())],
-        taken_at: link.created_at,
-    })
 }
 
 /// The open PR this git branch is, from the last inbox read of any GitHub
@@ -263,18 +283,22 @@ pub(crate) async fn git_segment_diff(
     .map_err(|_| "Diff failed".to_string())?
 }
 
-/// The working tree's patches against `base_sha`, untracked files included.
+/// One side of `git status` as patches: the index against `base_sha`
+/// (staged), or the working tree against the index, untracked files
+/// included (unstaged).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn git_working_diff(
     repo_dir: String,
     base_sha: String,
+    side: WorkingSide,
     window: crate::HomeWindow,
     state: State<'_, AppState>,
 ) -> Result<ShaDiff, String> {
     let host = state.ctx(&window).host();
-    tauri::async_runtime::spawn_blocking(move || {
-        working_diff(&host, Path::new(&repo_dir), &base_sha)
+    tauri::async_runtime::spawn_blocking(move || match side {
+        WorkingSide::Staged => staged_diff(&host, Path::new(&repo_dir), &base_sha),
+        WorkingSide::Unstaged => unstaged_diff(&host, Path::new(&repo_dir)),
     })
     .await
     .map_err(|_| "Diff failed".to_string())?

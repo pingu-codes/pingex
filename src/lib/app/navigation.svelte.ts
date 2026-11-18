@@ -13,7 +13,7 @@ import { pageThreadStart } from "$lib/app/pageThread";
 import { stackHolding } from "$lib/inbox/inboxStore.svelte";
 import { touchThread } from "$lib/layout/sessionFocus.svelte";
 import { newestLeaf, rootThreadId } from "$lib/thread/messageVersions";
-import type { Project, ThreadSummary } from "$lib/types";
+import type { ChangesScope, Project, ThreadSummary } from "$lib/types";
 
 /** The tabs of the project detail view. */
 export type DetailTab = "overview" | "git" | "worktrees" | "sources" | "integrations" | "usage";
@@ -52,6 +52,8 @@ export type View = {
   changesPath: string | null;
   /** The Change segment it opens on: a segment id, or a page-made key. */
   changesSegment: string | null;
+  /** The scope it opens on, else the one it last showed. */
+  changesScope: ChangesScope | null;
 };
 
 /** How a PR was reached: a `visit` leaves a step for Back to retrace; a `walk`
@@ -76,6 +78,7 @@ const EMPTY: View = {
   changes: false,
   changesPath: null,
   changesSegment: null,
+  changesScope: null,
 };
 
 export const view = $state<View & { epoch: number }>({
@@ -113,7 +116,14 @@ export function setView(patch: Partial<View>, options: { remount?: boolean } = {
  *  PR it last showed (its place), and never restarts a restack. */
 function here(): View {
   const { epoch: _epoch, ...current } = view;
-  return { ...current, stackPr: null, stackRestack: false, changesPath: null, changesSegment: null };
+  return {
+    ...current,
+    stackPr: null,
+    stackRestack: false,
+    changesPath: null,
+    changesSegment: null,
+    changesScope: null,
+  };
 }
 
 function sameView(a: View, b: View): boolean {
@@ -286,9 +296,12 @@ export function openStackPage(repoDir: string, number: number, options: { restac
 }
 
 /** The Memories page, keeping the current project in the sidebar. */
-/** A thread's Changes page, opening on `path` or a segment when given. Back
- *  returns to wherever it was opened from (the thread, usually). */
-export function openChanges(threadId: string, options: { path?: string | null; segment?: string | null } = {}): void {
+/** A thread's Changes page, opening on a scope, `path` or a segment when
+ *  given. Back returns to wherever it was opened from (the thread, usually). */
+export function openChanges(
+  threadId: string,
+  options: { path?: string | null; segment?: string | null; scope?: ChangesScope | null } = {},
+): void {
   const thread = threadById(threadId);
   visit({
     threadId,
@@ -296,6 +309,7 @@ export function openChanges(threadId: string, options: { path?: string | null; s
     changes: true,
     changesPath: options.path ?? null,
     changesSegment: options.segment ?? null,
+    changesScope: options.scope ?? null,
   });
 }
 

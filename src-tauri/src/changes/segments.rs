@@ -1,22 +1,22 @@
-//! Split one repository's changes into Change segments, for either scope.
+//! One repository's Change segments, for each scope.
 //!
-//! Branch scope picks each git branch's base the way its pull request would:
-//! a stack's PRs each against the PR below (the bottom one against the stack's
-//! base), any other branch against its PR's base, else the remote's default
-//! branch. Thread scope compares every branch tip with the one recorded when
-//! the thread started. Both end with the working tree.
+//! - This thread: the working tree now against the Start snapshot, as one
+//!   segment.
+//! - Status: the index against `HEAD` (Staged), and the working tree against
+//!   the index (Unstaged).
+//! - Unpushed: the checked-out branch against its upstream.
+//! - Branch: the checked-out branch against its base, the way its pull request
+//!   would pick it: the PR below in a stack, else its PR's base, else the
+//!   remote's default branch.
 
 use std::path::{Path, PathBuf};
 
-use super::listing::{committed_listing, working_listing, Listing};
-use super::refs::{
-    ancestor, current_branch, empty_tree, has_commit, head_sha, in_progress, merge_base, read_refs,
-    Refs,
-};
+use super::listing::{committed_listing, staged_listing, unstaged_listing, Listing};
+use super::refs::{current_branch, empty_tree, head_sha, in_progress, merge_base, read_refs, Refs};
+use super::start_tree::{capture, tree_of};
 use super::{ChangeSegment, SegmentKind};
 use crate::git::remotes::read_remotes;
 use crate::review::worktree_purpose::WorktreePurpose;
-use crate::storage::TipSnapshot;
 use crate::util::host::Host;
 
 /// What git says about a repository right now.
@@ -40,15 +40,26 @@ pub(super) struct PrHint {
     pub(super) remote: Option<String>,
 }
 
+/// Where a thread started in one repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ThreadStart {
+    /// A commit whose tree is the start.
+    pub(super) commit: String,
+    /// Files the snapshot left out for their size.
+    pub(super) skipped_large: Vec<String>,
+    /// The snapshot left out files past its cap.
+    pub(super) truncated: bool,
+    /// Not a snapshot, only the commit an older thread started on, so
+    /// changes already in the working tree then show too.
+    pub(super) approximate: bool,
+}
+
 /// What Pingex knows about the repository, from its own database.
 #[derive(Clone, Debug, Default)]
 pub(super) struct RepoFacts {
     pub(super) purpose: Option<WorktreePurpose>,
     pub(super) pr: Option<PrHint>,
-    pub(super) snapshot: Option<TipSnapshot>,
-    /// The snapshot names only some branches (made from a PR link's start
-    /// commit), so a branch it lacks is not new.
-    pub(super) partial_snapshot: bool,
+    pub(super) start: Option<ThreadStart>,
 }
 
 pub(super) fn inspect(host: &Host, root: &str) -> Result<RepoState, String> {
@@ -73,7 +84,7 @@ pub(super) fn inspect(host: &Host, root: &str) -> Result<RepoState, String> {
 }
 
 fn segment(
-    id: String,
+    id: &str,
     kind: SegmentKind,
     label: String,
     base_label: String,
@@ -81,7 +92,7 @@ fn segment(
     head_sha: Option<String>,
 ) -> ChangeSegment {
     ChangeSegment {
-        id,
+        id: id.to_string(),
         kind,
         label,
         branch: None,
@@ -89,9 +100,6 @@ fn segment(
         base_label,
         base_sha,
         head_sha,
-        current: false,
-        rewritten: false,
-        needs_restack: false,
         note: None,
         files: Vec::new(),
         total_files: 0,
@@ -123,122 +131,199 @@ fn committed(host: &Host, root: &Path, segment: ChangeSegment) -> ChangeSegment 
     fill(segment, listing)
 }
 
-/// The working tree against `HEAD` (the empty tree before the first commit),
-/// or `None` when it is clean.
-fn uncommitted(host: &Host, state: &RepoState) -> Option<ChangeSegment> {
-    let (base, base_label) = match &state.head_sha {
-        Some(sha) => (sha.clone(), "HEAD".to_string()),
-        None => (
+fn has_files(segment: &ChangeSegment) -> bool {
+    segment.total_files > 0 || segment.note.is_some()
+}
+
+/// `HEAD`, or the empty tree before the first commit, with its label.
+fn head_or_empty(host: &Host, state: &RepoState) -> Option<(String, String)> {
+    match &state.head_sha {
+        Some(sha) => Some((sha.clone(), "HEAD".to_string())),
+        None => Some((
             empty_tree(host, &state.root).ok()?,
             "nothing yet".to_string(),
-        ),
+        )),
+    }
+}
+
+// --- This thread -------------------------------------------------------------
+
+/// The working tree now against where the thread started, and a note on
+/// what that comparison leaves out. No segment when nothing changed.
+pub(super) fn thread_segment(
+    host: &Host,
+    state: &RepoState,
+    start: &ThreadStart,
+) -> (Option<ChangeSegment>, Option<String>) {
+    let root = &state.root;
+    let Some(start_tree) = tree_of(host, root, &start.commit) else {
+        return (
+            None,
+            Some("The snapshot this thread started from is gone from the repository".to_string()),
+        );
     };
-    let mut segment = segment(
-        "uncommitted".into(),
-        SegmentKind::Uncommitted,
-        "Uncommitted".into(),
+    let now = match capture(host, root, &start.skipped_large) {
+        Ok(now) => now,
+        Err(error) => return (None, Some(error)),
+    };
+    let mut notes = Vec::new();
+    if start.approximate {
+        notes.push(
+            "This thread started before snapshots were kept, so this compares with the commit it \
+             started on: changes already there then show too."
+                .to_string(),
+        );
+    }
+    if !now.skipped_large.is_empty() {
+        notes.push(format!(
+            "Left out for their size: {}.",
+            name_list(&now.skipped_large)
+        ));
+    }
+    if start.truncated || now.truncated {
+        notes.push(format!(
+            "Over {} files changed, so only the first {} are compared.",
+            super::start_tree::MAX_FILES,
+            super::start_tree::MAX_FILES
+        ));
+    }
+    let note = (!notes.is_empty()).then(|| notes.join(" "));
+    if now.tree == start_tree {
+        return (None, note);
+    }
+    let mut built = segment(
+        "thread",
+        SegmentKind::Thread,
+        "This thread".into(),
+        "when this thread started".into(),
+        start_tree,
+        Some(now.tree),
+    );
+    built.branch = state.branch.clone();
+    let built = committed(host, root, built);
+    (has_files(&built).then_some(built), note)
+}
+
+/// Up to five names, then how many more.
+fn name_list(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut list = names
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > SHOWN {
+        list.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    list
+}
+
+// --- Status ------------------------------------------------------------------
+
+/// `git status`: what is staged, then what is not (untracked files
+/// included). A side with nothing on it is left out.
+pub(super) fn status_segments(host: &Host, state: &RepoState) -> Vec<ChangeSegment> {
+    let Some((base, base_label)) = head_or_empty(host, state) else {
+        return Vec::new();
+    };
+    let mut staged = segment(
+        "staged",
+        SegmentKind::Staged,
+        "Staged".into(),
         base_label,
         base.clone(),
         None,
     );
-    segment.branch = state.branch.clone();
-    segment.current = true;
-    let segment = fill(segment, working_listing(host, &state.root, &base));
-    (segment.total_files > 0 || segment.note.is_some()).then_some(segment)
+    staged.branch = state.branch.clone();
+    let staged = fill(staged, staged_listing(host, &state.root, &base));
+    let mut unstaged = segment(
+        "unstaged",
+        SegmentKind::Unstaged,
+        "Unstaged".into(),
+        "the index".into(),
+        base,
+        None,
+    );
+    unstaged.branch = state.branch.clone();
+    let unstaged = fill(unstaged, unstaged_listing(host, &state.root));
+    [staged, unstaged].into_iter().filter(has_files).collect()
 }
 
-/// Put the uncommitted segment after the checked-out branch's, else last.
-fn with_uncommitted(
-    mut segments: Vec<ChangeSegment>,
-    uncommitted: Option<ChangeSegment>,
-) -> Vec<ChangeSegment> {
-    let Some(uncommitted) = uncommitted else {
-        return segments;
-    };
-    let at = segments
-        .iter()
-        .position(|segment| segment.current)
-        .map(|index| index + 1)
-        .unwrap_or(segments.len());
-    segments.insert(at, uncommitted);
-    segments
-}
+// --- Unpushed ----------------------------------------------------------------
 
-fn stack_prs(
-    facts: &RepoFacts,
-) -> Option<(&str, &[crate::review::worktree_purpose::StackMarkerPr])> {
-    match &facts.purpose {
-        Some(WorktreePurpose::Stack { base_ref, prs, .. }) => Some((base_ref.as_str(), prs)),
-        _ => None,
-    }
-}
-
-pub(super) fn branch_segments(
+/// The checked-out branch's commits that its upstream lacks. With no
+/// upstream, what it has that the remote's default branch lacks. A note
+/// instead when it cannot be told.
+pub(super) fn unpushed_segment(
     host: &Host,
     state: &RepoState,
-    facts: &RepoFacts,
-) -> Vec<ChangeSegment> {
-    let committed_segments = match stack_prs(facts) {
-        Some((base_ref, prs)) => stack_segments(host, state, base_ref, prs),
-        None => branch_segment(host, state, facts).into_iter().collect(),
-    };
-    with_uncommitted(committed_segments, uncommitted(host, state))
-}
-
-/// One segment per PR of the stack, bottom first, read from refs so every
-/// PR shows whichever git branch is checked out.
-fn stack_segments(
-    host: &Host,
-    state: &RepoState,
-    base_ref: &str,
-    prs: &[crate::review::worktree_purpose::StackMarkerPr],
-) -> Vec<ChangeSegment> {
+) -> (Option<ChangeSegment>, Option<String>) {
     let refs = &state.refs;
-    let remote = refs.preferred_remote(state.branch.as_deref());
-    let mut below: Option<(String, String, bool)> = refs
-        .base_tip(remote.as_deref(), base_ref)
-        .map(|(label, sha)| (label, sha, true));
-    let mut segments = Vec::new();
-    for pr in prs {
-        let Some(tip) = refs.branch_tip(remote.as_deref(), &pr.head_ref) else {
-            continue;
-        };
-        let (base_label, base_sha, needs_restack) = match &below {
-            Some((label, below_tip, bottom)) => (
-                label.clone(),
-                merge_base(host, &state.root, below_tip, &tip),
-                !bottom && !ancestor(host, &state.root, below_tip, &tip),
-            ),
-            None => (base_ref.to_string(), None, false),
-        };
-        let mut built = segment(
-            format!("pr:{}", pr.number),
-            SegmentKind::StackPr,
-            format!("#{} {}", pr.number, pr.title),
-            base_label,
-            base_sha.clone().unwrap_or_default(),
-            Some(tip.clone()),
+    let Some(head) = state.head_sha.clone() else {
+        return (None, Some("Nothing is committed yet".to_string()));
+    };
+    let Some(branch) = state.branch.clone() else {
+        return (
+            None,
+            Some("HEAD is detached, so there is no branch to push".to_string()),
         );
-        built.branch = Some(pr.head_ref.clone());
-        built.pr_number = Some(pr.number);
-        built.current = state.branch.as_deref() == Some(pr.head_ref.as_str());
-        built.needs_restack = needs_restack;
-        built = match base_sha {
-            Some(_) => committed(host, &state.root, built),
-            None => {
-                built.note = Some(format!("Could not find where {} starts", pr.head_ref));
-                built
+    };
+    let upstream = refs
+        .upstream
+        .get(&branch)
+        .and_then(|upstream| Some((upstream.clone(), refs.remotes.get(upstream)?.clone())));
+    let (base_label, base_tip, note) = match upstream {
+        Some((label, sha)) => (label, sha, None),
+        None => {
+            let remote = refs.preferred_remote(Some(&branch));
+            match refs.default_branch(remote.as_deref()) {
+                Some((_, label, sha)) => (
+                    label.clone(),
+                    sha,
+                    Some(format!(
+                        "{branch} is not on any remote, so this is what it has that {label} lacks"
+                    )),
+                ),
+                None => {
+                    return (
+                        None,
+                        Some(format!("{branch} has no upstream to compare with")),
+                    )
+                }
             }
-        };
-        segments.push(built);
-        below = Some((format!("#{}", pr.number), tip, false));
-    }
-    segments
+        }
+    };
+    let Some(base_sha) = merge_base(host, &state.root, &base_tip, &head) else {
+        return (
+            None,
+            Some(format!("{branch} shares no history with {base_label}")),
+        );
+    };
+    let mut built = segment(
+        "unpushed",
+        SegmentKind::Unpushed,
+        format!("Unpushed on {branch}"),
+        base_label,
+        base_sha,
+        Some(head),
+    );
+    built.branch = Some(branch);
+    let built = committed(host, &state.root, built);
+    (has_files(&built).then_some(built), note)
 }
 
-/// The checked-out git branch against its PR's base, else the default
-/// branch; on the default branch itself, what it has that its upstream lacks.
-fn branch_segment(host: &Host, state: &RepoState, facts: &RepoFacts) -> Option<ChangeSegment> {
+// --- Branch vs base ----------------------------------------------------------
+
+/// The checked-out git branch against its base: in a stack, the PR below
+/// (the bottom PR against the stack's base); else its PR's base; else the
+/// remote's default branch. On the default branch itself, what it has that
+/// its upstream lacks.
+pub(super) fn branch_segment(
+    host: &Host,
+    state: &RepoState,
+    facts: &RepoFacts,
+) -> Option<ChangeSegment> {
     let refs = &state.refs;
     let head = state.head_sha.clone()?;
     let branch = state.branch.clone();
@@ -247,19 +332,21 @@ fn branch_segment(host: &Host, state: &RepoState, facts: &RepoFacts) -> Option<C
         .as_ref()
         .and_then(|pr| pr.remote.clone())
         .or_else(|| refs.preferred_remote(branch.as_deref()));
-    let (base_label, base_tip, unpushed) = match &facts.pr {
-        Some(pr) => {
+    let stacked = stack_base(state, facts, remote.as_deref());
+    let (base_label, base_tip, unpushed, pr_number) = match (&stacked, &facts.pr) {
+        (Some((label, tip, number)), _) => (label.clone(), tip.clone(), false, Some(*number)),
+        (None, Some(pr)) => {
             let (label, sha) = refs.base_tip(remote.as_deref(), &pr.base_ref)?;
-            (label, sha, false)
+            (label, sha, false, Some(pr.number))
         }
-        None => {
+        (None, None) => {
             let (short, label, sha) = refs.default_branch(remote.as_deref())?;
             if branch.as_deref() == Some(short.as_str()) {
                 let upstream = refs.upstream.get(&short)?;
                 let sha = refs.remotes.get(upstream)?.clone();
-                (upstream.clone(), sha, true)
+                (upstream.clone(), sha, true, None)
             } else {
-                (label, sha, false)
+                (label, sha, false, None)
             }
         }
     };
@@ -267,13 +354,13 @@ fn branch_segment(host: &Host, state: &RepoState, facts: &RepoFacts) -> Option<C
     let name = branch
         .clone()
         .unwrap_or_else(|| "Detached HEAD".to_string());
-    let label = match (&facts.pr, unpushed) {
-        (Some(pr), _) => format!("{name} · #{}", pr.number),
+    let label = match (pr_number, unpushed) {
+        (Some(number), _) => format!("{name} · #{number}"),
         (None, true) => format!("Unpushed on {name}"),
         (None, false) => name.clone(),
     };
     let mut built = segment(
-        format!("branch:{name}"),
+        "branch",
         SegmentKind::Branch,
         label,
         base_label,
@@ -281,126 +368,42 @@ fn branch_segment(host: &Host, state: &RepoState, facts: &RepoFacts) -> Option<C
         Some(head),
     );
     built.branch = branch;
-    built.pr_number = facts.pr.as_ref().map(|pr| pr.number);
-    built.current = true;
+    built.pr_number = pr_number;
     let built = committed(host, &state.root, built);
-    (built.total_files > 0 || facts.pr.is_some() || built.note.is_some()).then_some(built)
+    (built.total_files > 0 || pr_number.is_some() || built.note.is_some()).then_some(built)
 }
 
-/// Branches that moved, appeared or went away since the start tips, then
-/// the working tree. `None` when there are no start tips to compare with.
-pub(super) fn thread_segments(
-    host: &Host,
+/// In a Stack worktree on one of the stack's branches: the base its PR is
+/// compared with (the PR below, or the stack's base for the bottom one), as
+/// `(label, tip, this PR's number)`.
+fn stack_base(
     state: &RepoState,
     facts: &RepoFacts,
-) -> Option<Vec<ChangeSegment>> {
-    let snapshot = facts.snapshot.as_ref()?;
-    let root = &state.root;
-    let pr_of = |name: &str| -> Option<i64> {
-        if let Some((_, prs)) = stack_prs(facts) {
-            if let Some(pr) = prs.iter().find(|pr| pr.head_ref == name) {
-                return Some(pr.number);
-            }
-        }
-        (state.branch.as_deref() == Some(name))
-            .then(|| facts.pr.as_ref().map(|pr| pr.number))
-            .flatten()
+    remote: Option<&str>,
+) -> Option<(String, String, i64)> {
+    let Some(WorktreePurpose::Stack { base_ref, prs, .. }) = &facts.purpose else {
+        return None;
     };
-    let label_of = |name: &str| match pr_of(name) {
-        Some(number) => format!("{name} · #{number}"),
-        None => name.to_string(),
-    };
-    let mut segments = Vec::new();
-    let mut names: Vec<String> = snapshot
-        .branches
-        .iter()
-        .filter_map(|(refname, _)| refname.strip_prefix("refs/heads/").map(str::to_string))
-        .collect();
-    if !facts.partial_snapshot {
-        names.extend(state.refs.heads.keys().cloned());
-    }
-    names.sort();
-    names.dedup();
-    for name in names {
-        let old = snapshot
-            .branches
-            .iter()
-            .find(|(refname, _)| refname.strip_prefix("refs/heads/") == Some(name.as_str()))
-            .map(|(_, sha)| sha.clone());
-        let new = state.refs.heads.get(&name).cloned();
-        let built = match (old, new) {
-            (Some(old), Some(new)) if old == new => continue,
-            (Some(old), Some(new)) => {
-                let mut built = segment(
-                    format!("moved:{name}"),
-                    SegmentKind::Moved,
-                    label_of(&name),
-                    "tip at thread start".into(),
-                    old.clone(),
-                    Some(new.clone()),
-                );
-                if has_commit(host, root, &old) {
-                    built.rewritten = !ancestor(host, root, &old, &new);
-                    committed(host, root, built)
-                } else {
-                    built.note = Some("The commit this thread started from is gone".into());
-                    built
-                }
-            }
-            (None, Some(new)) => {
-                let Some(start) = snapshot.head_sha.as_deref() else {
-                    continue;
-                };
-                let Some(base) = merge_base(host, root, &new, start) else {
-                    continue;
-                };
-                if base == new {
-                    continue;
-                }
-                let built = segment(
-                    format!("new:{name}"),
-                    SegmentKind::NewBranch,
-                    label_of(&name),
-                    "where it branched".into(),
-                    base,
-                    Some(new),
-                );
-                committed(host, root, built)
-            }
-            (Some(old), None) => {
-                let mut built = segment(
-                    format!("deleted:{name}"),
-                    SegmentKind::DeletedBranch,
-                    label_of(&name),
-                    "tip at thread start".into(),
-                    old.clone(),
-                    Some(old),
-                );
-                built.note = Some("Deleted since the thread started".into());
-                built
-            }
-            (None, None) => continue,
-        };
-        let mut built = built;
-        built.branch = Some(name.clone());
-        built.pr_number = pr_of(&name);
-        built.current = state.branch.as_deref() == Some(name.as_str());
-        segments.push(built);
-    }
-    // The checked-out branch first, then the rest by name.
-    segments.sort_by_key(|segment| !segment.current);
-    let uncommitted = uncommitted(host, state).map(|mut segment| {
-        for file in &mut segment.files {
-            file.before_thread = snapshot.dirty_paths.contains(&file.path);
+    let branch = state.branch.as_deref()?;
+    let at = prs.iter().position(|pr| pr.head_ref == branch)?;
+    let number = prs[at].number;
+    let refs = &state.refs;
+    match at.checked_sub(1).map(|below| &prs[below]) {
+        Some(below) => {
+            let tip = refs.branch_tip(remote, &below.head_ref)?;
+            Some((format!("#{}", below.number), tip, number))
         }
-        segment
-    });
-    Some(with_uncommitted(segments, uncommitted))
+        None => {
+            let (label, tip) = refs.base_tip(remote, base_ref)?;
+            Some((label, tip, number))
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::changes::start_tree::pin;
     use crate::git::test_repo::TestRepo;
     use crate::review::worktree_purpose::StackMarkerPr;
 
@@ -420,106 +423,197 @@ mod tests {
             .collect()
     }
 
-    /// The regression the old panel had: once the agent commits on the main
-    /// worktree, the branch still shows what it changed.
-    #[test]
-    fn committed_work_stays_visible_against_the_default_branch() {
-        let Some(fixture) = TestRepo::new() else {
-            return;
-        };
-        fixture.branch("feature");
-        fixture.commit("src/a.rs", "fn a() {}\n", "work");
-        let state = read(&fixture);
-        let segments = branch_segments(&Host::Native, &state, &RepoFacts::default());
-        assert_eq!(ids(&segments), vec!["branch:feature"]);
-        assert_eq!(segments[0].base_label, "origin/main");
-        assert_eq!(paths(&segments[0]), vec!["src/a.rs"]);
-        assert!(segments[0].current);
+    /// The Start snapshot, as `snapshot::take` records it.
+    fn start_of(fixture: &TestRepo) -> ThreadStart {
+        let captured = capture(&Host::Native, &fixture.repo, &[]).unwrap();
+        let commit = pin(
+            &Host::Native,
+            &fixture.repo,
+            &captured.tree,
+            "refs/pingex/threads/test/start",
+        )
+        .unwrap();
+        ThreadStart {
+            commit,
+            skipped_large: captured.skipped_large,
+            truncated: captured.truncated,
+            approximate: false,
+        }
     }
 
-    /// A linked worktree compares with the default branch, not with whatever
-    /// the main worktree has checked out.
+    fn thread_files(fixture: &TestRepo, start: &ThreadStart) -> Vec<String> {
+        let (built, _) = thread_segment(&Host::Native, &read(fixture), start);
+        built
+            .map(|segment| paths(&segment).into_iter().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
+    /// What was dirty before the thread stays out; shell edits, new files
+    /// and deletions the thread makes come in.
     #[test]
-    fn a_linked_worktree_ignores_the_main_worktrees_branch() {
+    fn this_thread_shows_only_what_changed_since_its_start() {
         let Some(fixture) = TestRepo::new() else {
             return;
         };
-        fixture.branch("other");
-        fixture.commit("other.txt", "x\n", "other work");
-        let linked = fixture.repo.parent().unwrap().join("linked");
+        fixture.commit("keep.txt", "k\n", "more");
+        std::fs::write(fixture.repo.join("README.md"), "dirty before\n").unwrap();
+        std::fs::write(fixture.repo.join("scratch.txt"), "already here\n").unwrap();
+        let start = start_of(&fixture);
+        assert!(thread_files(&fixture, &start).is_empty());
+
+        std::fs::write(fixture.repo.join("edited.txt"), "by a shell\n").unwrap();
+        std::fs::remove_file(fixture.repo.join("keep.txt")).unwrap();
+        assert_eq!(
+            thread_files(&fixture, &start),
+            vec!["edited.txt", "keep.txt"]
+        );
+        let (built, note) = thread_segment(&Host::Native, &read(&fixture), &start);
+        let built = built.unwrap();
+        assert_eq!(built.kind, SegmentKind::Thread);
+        assert_eq!(note, None);
+        assert_eq!(
+            built
+                .files
+                .iter()
+                .find(|file| file.path == "keep.txt")
+                .unwrap()
+                .status,
+            "deleted"
+        );
+
+        // A commit does not change what the thread did.
+        fixture.git(&["add", "-A", "--", "edited.txt", "keep.txt"]);
+        fixture.git(&["commit", "-q", "-m", "the thread commits"]);
+        assert_eq!(
+            thread_files(&fixture, &start),
+            vec!["edited.txt", "keep.txt"]
+        );
+    }
+
+    /// Refs are shared by every worktree of a repository: a commit made in
+    /// another one is not this thread's.
+    #[test]
+    fn another_worktrees_commits_are_not_this_threads() {
+        let Some(fixture) = TestRepo::new() else {
+            return;
+        };
+        let start = start_of(&fixture);
+        let linked = fixture.repo.parent().unwrap().join("peer");
         fixture.git(&[
             "worktree",
             "add",
             "-q",
             "-b",
-            "feature",
+            "peer",
             linked.to_str().unwrap(),
             "main",
         ]);
-        std::fs::write(linked.join("f.txt"), "f\n").unwrap();
-        fixture.git_in(&linked, &["add", "f.txt"]);
-        fixture.git_in(&linked, &["commit", "-q", "-m", "feature"]);
-        let state = inspect(&Host::Native, linked.to_str().unwrap()).unwrap();
-        let segments = branch_segments(&Host::Native, &state, &RepoFacts::default());
-        assert_eq!(paths(&segments[0]), vec!["f.txt"]);
+        std::fs::write(linked.join("peer.txt"), "p\n").unwrap();
+        fixture.git_in(&linked, &["add", "peer.txt"]);
+        fixture.git_in(&linked, &["commit", "-q", "-m", "peer work"]);
+        assert!(thread_files(&fixture, &start).is_empty());
     }
 
     #[test]
-    fn the_default_branch_shows_what_it_has_not_pushed() {
+    fn a_large_file_is_left_out_and_noted() {
+        let Some(fixture) = TestRepo::new() else {
+            return;
+        };
+        let start = start_of(&fixture);
+        let big = vec![b'x'; (super::super::start_tree::MAX_FILE_BYTES + 1) as usize];
+        std::fs::write(fixture.repo.join("big.bin"), &big).unwrap();
+        std::fs::write(fixture.repo.join("small.txt"), "s\n").unwrap();
+        let (built, note) = thread_segment(&Host::Native, &read(&fixture), &start);
+        assert_eq!(paths(&built.unwrap()), vec!["small.txt"]);
+        assert!(note.unwrap().contains("big.bin"));
+    }
+
+    #[test]
+    fn an_older_threads_start_is_marked_approximate() {
+        let Some(fixture) = TestRepo::new() else {
+            return;
+        };
+        std::fs::write(fixture.repo.join("README.md"), "dirty\n").unwrap();
+        let start = ThreadStart {
+            commit: fixture.head(),
+            approximate: true,
+            ..ThreadStart::default()
+        };
+        let (built, note) = thread_segment(&Host::Native, &read(&fixture), &start);
+        assert_eq!(paths(&built.unwrap()), vec!["README.md"]);
+        assert!(note.unwrap().contains("before snapshots"));
+    }
+
+    #[test]
+    fn status_splits_staged_from_unstaged() {
+        let Some(fixture) = TestRepo::new() else {
+            return;
+        };
+        assert!(status_segments(&Host::Native, &read(&fixture)).is_empty());
+        std::fs::write(fixture.repo.join("staged.txt"), "s\n").unwrap();
+        fixture.git(&["add", "staged.txt"]);
+        std::fs::create_dir_all(fixture.repo.join("sub")).unwrap();
+        std::fs::write(fixture.repo.join("README.md"), "changed\n").unwrap();
+        std::fs::write(fixture.repo.join("sub/[id].ts"), "x\n").unwrap();
+        let segments = status_segments(&Host::Native, &read(&fixture));
+        assert_eq!(ids(&segments), vec!["staged", "unstaged"]);
+        assert_eq!(paths(&segments[0]), vec!["staged.txt"]);
+        let mut unstaged = paths(&segments[1]);
+        unstaged.sort();
+        assert_eq!(unstaged, vec!["README.md", "sub/[id].ts"]);
+        assert!(segments
+            .iter()
+            .flat_map(|segment| &segment.files)
+            .all(|file| file.content_key.is_some()));
+
+        let root = &read(&fixture).root;
+        let staged =
+            super::super::listing::staged_diff(&Host::Native, root, &fixture.head()).unwrap();
+        assert_eq!(staged.files.len(), 1);
+        let working = super::super::listing::unstaged_diff(&Host::Native, root).unwrap();
+        let mut diffed: Vec<&str> = working
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        diffed.sort();
+        assert_eq!(diffed, unstaged);
+        assert!(working.files.iter().all(|file| !file.hunks.is_empty()));
+    }
+
+    #[test]
+    fn unpushed_is_measured_against_the_upstream() {
         let Some(fixture) = TestRepo::new() else {
             return;
         };
         fixture.git(&["branch", "-q", "--set-upstream-to=origin/main"]);
-        let state = read(&fixture);
-        assert!(branch_segments(&Host::Native, &state, &RepoFacts::default()).is_empty());
+        let (built, _) = unpushed_segment(&Host::Native, &read(&fixture));
+        assert!(built.is_none());
         fixture.commit("local.txt", "1\n", "local");
-        let segments = branch_segments(&Host::Native, &read(&fixture), &RepoFacts::default());
-        assert_eq!(segments[0].label, "Unpushed on main");
-        assert_eq!(paths(&segments[0]), vec!["local.txt"]);
+        let (built, note) = unpushed_segment(&Host::Native, &read(&fixture));
+        assert_eq!(paths(&built.unwrap()), vec!["local.txt"]);
+        assert_eq!(note, None);
+
+        // A branch on no remote compares with the default branch, and says so.
+        fixture.branch("solo");
+        fixture.commit("solo.txt", "s\n", "solo");
+        let (built, note) = unpushed_segment(&Host::Native, &read(&fixture));
+        assert_eq!(paths(&built.unwrap()), vec!["local.txt", "solo.txt"]);
+        assert!(note.unwrap().contains("not on any remote"));
     }
 
-    /// Untracked files and files in subdirectories all come back relative to
-    /// the repository's top level, with literal names.
+    /// The regression the old panel had: once the agent commits, the branch
+    /// still shows what it changed.
     #[test]
-    fn the_working_tree_lists_root_relative_paths() {
+    fn a_branch_compares_with_the_default_branch() {
         let Some(fixture) = TestRepo::new() else {
             return;
         };
-        std::fs::create_dir_all(fixture.repo.join("sub")).unwrap();
-        std::fs::write(fixture.repo.join("README.md"), "changed\n").unwrap();
-        std::fs::write(fixture.repo.join("sub/new.txt"), "n\n").unwrap();
-        std::fs::write(fixture.repo.join("sub/[id].ts"), "x\n").unwrap();
-        std::fs::write(fixture.repo.join("café.txt"), "c\n").unwrap();
-        // Read from the top level, as the command resolves it.
-        let root = super::super::discover::top_level(
-            &Host::Native,
-            fixture.repo.join("sub").to_str().unwrap(),
-        )
-        .unwrap();
-        let state = inspect(&Host::Native, &root).unwrap();
-        let segments = branch_segments(&Host::Native, &state, &RepoFacts::default());
-        assert_eq!(ids(&segments), vec!["uncommitted"]);
-        let mut listed = paths(&segments[0]);
-        listed.sort();
-        assert_eq!(
-            listed,
-            vec!["README.md", "café.txt", "sub/[id].ts", "sub/new.txt"]
-        );
-        assert!(segments[0]
-            .files
-            .iter()
-            .all(|file| file.content_key.is_some()));
-
-        let diff = super::super::listing::working_diff(
-            &Host::Native,
-            &state.root,
-            state.head_sha.as_deref().unwrap(),
-        )
-        .unwrap();
-        let mut diffed: Vec<&str> = diff.files.iter().map(|file| file.path.as_str()).collect();
-        diffed.sort();
-        assert_eq!(diffed, listed);
-        assert!(diff.files.iter().all(|file| !file.hunks.is_empty()));
+        fixture.branch("feature");
+        fixture.commit("src/a.rs", "fn a() {}\n", "work");
+        let built = branch_segment(&Host::Native, &read(&fixture), &RepoFacts::default()).unwrap();
+        assert_eq!(built.base_label, "origin/main");
+        assert_eq!(paths(&built), vec!["src/a.rs"]);
     }
 
     fn stack(prs: &[(i64, &str)]) -> RepoFacts {
@@ -543,10 +637,10 @@ mod tests {
         }
     }
 
-    /// Every PR of a stack shows against the one below, whichever is checked
-    /// out, and the working tree sits after the checked-out one.
+    /// In a stack, the checked-out PR is compared with the PR below, not with
+    /// the stack's base.
     #[test]
-    fn a_stack_splits_by_pr_and_flags_a_needed_restack() {
+    fn a_stack_pr_compares_with_the_pr_below() {
         let Some(fixture) = TestRepo::new() else {
             return;
         };
@@ -554,113 +648,14 @@ mod tests {
         fixture.commit("a.txt", "a\n", "a");
         fixture.branch("b");
         fixture.commit("b.txt", "b\n", "b");
-        fixture.branch("c");
-        fixture.commit("c.txt", "c\n", "c");
-        fixture.switch("b");
-        std::fs::write(fixture.repo.join("dirty.txt"), "d\n").unwrap();
-        let facts = stack(&[(1, "a"), (2, "b"), (3, "c")]);
-        let segments = branch_segments(&Host::Native, &read(&fixture), &facts);
-        assert_eq!(ids(&segments), vec!["pr:1", "pr:2", "uncommitted", "pr:3"]);
-        assert_eq!(paths(&segments[0]), vec!["a.txt"]);
-        assert_eq!(paths(&segments[1]), vec!["b.txt"]);
-        assert_eq!(paths(&segments[3]), vec!["c.txt"]);
-        assert_eq!(segments[1].base_label, "#1");
-        assert!(segments[1].current);
-        assert!(segments.iter().all(|segment| !segment.needs_restack));
-
-        // Amend the bottom PR without restacking the rest.
+        let facts = stack(&[(1, "a"), (2, "b")]);
+        let built = branch_segment(&Host::Native, &read(&fixture), &facts).unwrap();
+        assert_eq!(built.base_label, "#1");
+        assert_eq!(built.pr_number, Some(2));
+        assert_eq!(paths(&built), vec!["b.txt"]);
         fixture.switch("a");
-        std::fs::remove_file(fixture.repo.join("dirty.txt")).unwrap();
-        fixture.git(&["commit", "-q", "--amend", "-m", "a, amended"]);
-        let segments = branch_segments(&Host::Native, &read(&fixture), &facts);
-        let b = segments
-            .iter()
-            .find(|segment| segment.id == "pr:2")
-            .unwrap();
-        assert!(b.needs_restack);
-        // Until it is restacked, #2 still carries the old #1 commit, as its
-        // pull request would show it.
-        assert_eq!(paths(b), vec!["a.txt", "b.txt"]);
-    }
-
-    fn snapshot_of(fixture: &TestRepo) -> TipSnapshot {
-        super::super::snapshot::take(&Host::Native, fixture.repo.to_str().unwrap()).unwrap()
-    }
-
-    #[test]
-    fn this_thread_shows_what_moved_since_the_start_tips() {
-        let Some(fixture) = TestRepo::new() else {
-            return;
-        };
-        fixture.branch("feat");
-        fixture.commit("before.txt", "1\n", "before the thread");
-        fixture.git(&["branch", "-q", "untouched"]);
-        fixture.git(&["branch", "-q", "doomed"]);
-        std::fs::write(fixture.repo.join("README.md"), "dirty before\n").unwrap();
-        let facts = RepoFacts {
-            snapshot: Some(snapshot_of(&fixture)),
-            ..RepoFacts::default()
-        };
-
-        fixture.commit("during.txt", "2\n", "during the thread");
-        fixture.git(&["branch", "-q", "-D", "doomed"]);
-        fixture.git(&["branch", "-q", "fresh"]);
-        fixture.switch("fresh");
-        fixture.commit("fresh.txt", "3\n", "fresh");
-        fixture.switch("feat");
-        std::fs::write(fixture.repo.join("now.txt"), "n\n").unwrap();
-
-        let segments = thread_segments(&Host::Native, &read(&fixture), &facts).unwrap();
-        assert_eq!(
-            ids(&segments),
-            vec!["moved:feat", "uncommitted", "deleted:doomed", "new:fresh"]
-        );
-        assert_eq!(paths(&segments[0]), vec!["during.txt"]);
-        assert!(!segments[0].rewritten);
-        // Made from `feat` during the thread, so it holds both of its commits.
-        assert_eq!(paths(&segments[3]), vec!["during.txt", "fresh.txt"]);
-        let readme = segments[1]
-            .files
-            .iter()
-            .find(|file| file.path == "README.md")
-            .unwrap();
-        assert!(readme.before_thread);
-        let now = segments[1]
-            .files
-            .iter()
-            .find(|file| file.path == "now.txt")
-            .unwrap();
-        assert!(!now.before_thread);
-
-        // A rebase onto a moved main rewrites the branch.
-        fixture.switch("main");
-        fixture.commit("main.txt", "m\n", "main moves");
-        fixture.switch("feat");
-        std::fs::remove_file(fixture.repo.join("now.txt")).unwrap();
-        fixture.git(&["checkout", "-q", "--", "README.md"]);
-        fixture.git(&["rebase", "-q", "main"]);
-        let segments = thread_segments(&Host::Native, &read(&fixture), &facts).unwrap();
-        assert!(segments[0].rewritten);
-    }
-
-    #[test]
-    fn a_collected_start_tip_degrades_to_a_note() {
-        let Some(fixture) = TestRepo::new() else {
-            return;
-        };
-        fixture.branch("feat");
-        fixture.commit("gone.txt", "1\n", "soon unreachable");
-        let facts = RepoFacts {
-            snapshot: Some(snapshot_of(&fixture)),
-            ..RepoFacts::default()
-        };
-        fixture.git(&["reset", "-q", "--hard", "main"]);
-        fixture.commit("other.txt", "2\n", "replacement");
-        fixture.git(&["reflog", "expire", "--expire=now", "--all"]);
-        fixture.git(&["gc", "-q", "--prune=now"]);
-        let segments = thread_segments(&Host::Native, &read(&fixture), &facts).unwrap();
-        assert_eq!(ids(&segments), vec!["moved:feat"]);
-        assert!(segments[0].note.is_some());
-        assert!(segments[0].files.is_empty());
+        let built = branch_segment(&Host::Native, &read(&fixture), &facts).unwrap();
+        assert_eq!(built.base_label, "origin/main");
+        assert_eq!(paths(&built), vec!["a.txt"]);
     }
 }

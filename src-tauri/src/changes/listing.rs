@@ -63,9 +63,10 @@ pub(super) fn committed_listing(
     })
 }
 
-/// The working tree, untracked files included, against `base`.
-pub(super) fn working_listing(host: &Host, root: &Path, base: &str) -> Result<Listing, String> {
-    let mut files = read_diff_files(host, root, &[base])?;
+/// The working tree, untracked files included, against the index: what
+/// `git add` would stage.
+pub(super) fn unstaged_listing(host: &Host, root: &Path) -> Result<Listing, String> {
+    let mut files = read_diff_files(host, root, &[])?;
     let root_str = host.path_string(root);
     for (index, path) in read_untracked(host, root).into_iter().enumerate() {
         let (additions, binary) = if index < COUNTED_UNTRACKED {
@@ -81,29 +82,43 @@ pub(super) fn working_listing(host: &Host, root: &Path, base: &str) -> Result<Li
             deletions: 0,
             binary,
             content_key: None,
-            before_thread: false,
         });
     }
     hash_working_files(host, root, &mut files);
     Ok(finish(files))
 }
 
-/// Root-relative paths with uncommitted changes, untracked files included,
-/// for a thread's start tips. Cheap: names only.
-pub(super) fn dirty_paths(host: &Host, root: &Path, base: &str) -> Vec<String> {
-    let mut paths = run_git(
+/// The index against `base` (`HEAD`, or the empty tree before the first
+/// commit): what the next commit would hold. Content keys are the staged
+/// blob ids.
+pub(super) fn staged_listing(host: &Host, root: &Path, base: &str) -> Result<Listing, String> {
+    let base = require_sha(base)?;
+    Ok(finish(read_diff_files(host, root, &["--cached", base])?))
+}
+
+/// Root-relative paths that differ from `base` in the working tree,
+/// untracked files included and ignored ones not. Names only, so cheap.
+pub(super) fn changed_paths(host: &Host, root: &Path, base: &str) -> Result<Vec<String>, String> {
+    let output = run_git(
         host,
         root,
-        &["diff", "--name-only", "-z", "--no-renames", base, "--"],
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=all",
+            base,
+            "--",
+        ],
         READ_TIMEOUT,
-    )
-    .ok()
-    .filter(|output| output.ok)
-    .map(|output| split_nul(&output.stdout))
-    .unwrap_or_default();
+    )?;
+    if !output.ok {
+        return Err("Could not read changes for this repository".to_string());
+    }
+    let mut paths = split_nul(&output.stdout);
     paths.extend(read_untracked(host, root));
-    paths.truncate(MAX_LISTED_FILES);
-    paths
+    Ok(paths)
 }
 
 fn finish(mut files: Vec<ChangedFile>) -> Listing {
@@ -196,7 +211,6 @@ fn parse_raw(stdout: &str) -> Vec<ChangedFile> {
             deletions: 0,
             binary: false,
             content_key,
-            before_thread: false,
         });
     }
     files
@@ -314,26 +328,56 @@ pub(super) fn committed_diff(
     })
 }
 
-/// The working tree against `base`, with a patch for each untracked file
-/// (up to a cap; past it, an empty `patchTruncated` entry).
-pub(super) fn working_diff(host: &Host, root: &Path, base: &str) -> Result<ShaDiff, String> {
+/// The staged patches: the index against `base`.
+pub(super) fn staged_diff(host: &Host, root: &Path, base: &str) -> Result<ShaDiff, String> {
     let base = require_sha(base)?;
     let output = run_git_capped(
         host,
         root,
-        &["diff", "--no-ext-diff", "--no-textconv", "-M", base, "--"],
+        &[
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-M",
+            base,
+            "--",
+        ],
         MAX_READ_BYTES,
     )?;
     if !output.ok && !output.truncated {
         return Err("Could not read changes for this repository".to_string());
     }
-    let mut text = output.stdout;
-    if output.truncated {
+    Ok(ShaDiff {
+        files: parse_git_diff(&whole_lines(output.stdout, output.truncated)),
+        truncated: output.truncated,
+    })
+}
+
+/// A capped read cut back to its last whole line.
+fn whole_lines(mut text: String, truncated: bool) -> String {
+    if truncated {
         if let Some(cut) = text.rfind('\n') {
             text.truncate(cut + 1);
         }
     }
-    let mut files = parse_git_diff(&text);
+    text
+}
+
+/// The unstaged patches: the working tree against the index, with a patch
+/// for each untracked file (up to a cap; past it, an empty `patchTruncated`
+/// entry).
+pub(super) fn unstaged_diff(host: &Host, root: &Path) -> Result<ShaDiff, String> {
+    let output = run_git_capped(
+        host,
+        root,
+        &["diff", "--no-ext-diff", "--no-textconv", "-M", "--"],
+        MAX_READ_BYTES,
+    )?;
+    if !output.ok && !output.truncated {
+        return Err("Could not read changes for this repository".to_string());
+    }
+    let mut files = parse_git_diff(&whole_lines(output.stdout, output.truncated));
     let null_device = if host.is_wsl() || cfg!(unix) {
         "/dev/null"
     } else {

@@ -1,15 +1,15 @@
-//! Thread start tips: every branch tip of each repository a thread works in,
-//! recorded before its first turn there, so the Changes page can show what
-//! moved since ("This thread").
+//! Thread start tips, as threads before the Start snapshot recorded them:
+//! every branch tip of each repository a thread worked in, before its first
+//! turn there. Nothing writes them any more; the Changes page reads the
+//! `HEAD` tip as an older thread's approximate start (`thread_start_trees`
+//! replaced them).
 //!
 //! One row per `(thread, root, refname)`. The `HEAD` row also carries the
-//! branch checked out and the paths that were already dirty. A root with any
-//! row counts as recorded and is never recorded again for that thread.
+//! branch checked out and the paths that were already dirty.
 
 use turso::{params, Database};
 
 use super::db;
-use crate::util::time::unix_secs;
 
 pub(crate) const HEAD_REF: &str = "HEAD";
 
@@ -26,22 +26,8 @@ pub(crate) struct TipSnapshot {
     pub(crate) taken_at: i64,
 }
 
-/// The roots already recorded for `thread_id`.
-pub(crate) async fn recorded_snapshot_roots(
-    database: &Database,
-    thread_id: &str,
-) -> Result<Vec<String>, String> {
-    let connection = db::conn(database)?;
-    db::rows(
-        &connection,
-        "SELECT root FROM thread_tip_snapshots WHERE thread_id = ? AND refname = ?",
-        params![thread_id, HEAD_REF],
-        |row| db::text(row, 0),
-    )
-    .await
-}
-
 /// Record `snapshot` unless its root already has rows for the thread.
+#[cfg(test)]
 pub(crate) async fn write_tip_snapshot(
     database: &Database,
     thread_id: &str,
@@ -60,7 +46,7 @@ pub(crate) async fn write_tip_snapshot(
     let taken_at = if snapshot.taken_at > 0 {
         snapshot.taken_at
     } else {
-        unix_secs()
+        crate::util::time::unix_secs()
     };
     let dirty = serde_json::to_string(&snapshot.dirty_paths).map_err(|error| error.to_string())?;
     db::exec(
@@ -194,18 +180,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(read, snapshot("/r", "a"));
-        let mut roots = recorded_snapshot_roots(&database, "t1").await.unwrap();
-        roots.sort();
-        assert_eq!(roots, vec!["/other".to_string(), "/r".to_string()]);
         assert_eq!(
             read_tip_snapshot(&database, "t2", "/r").await.unwrap(),
             None
         );
 
         delete_tip_snapshots(&database, "t1").await.unwrap();
-        assert!(recorded_snapshot_roots(&database, "t1")
-            .await
-            .unwrap()
-            .is_empty());
+        assert_eq!(
+            read_tip_snapshot(&database, "t1", "/other").await.unwrap(),
+            None
+        );
     }
 }

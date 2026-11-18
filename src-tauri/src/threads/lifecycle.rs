@@ -311,15 +311,19 @@ async fn delete_one_thread(
             .send(app, requests::thread_delete(thread_id))
             .await?;
     }
-    delete_thread_rows(&ctx.database(), thread_id).await?;
+    delete_thread_rows(&ctx.database(), &ctx.host(), thread_id).await?;
     remove_thread_locally(ctx, thread_id).await?;
     storage::unassign_thread_workspace(&ctx.database(), thread_id).await
 }
 
 /// Drop what the profile database keeps for a deleted thread.
-async fn delete_thread_rows(database: &turso::Database, thread_id: &str) -> Result<(), String> {
+async fn delete_thread_rows(
+    database: &turso::Database,
+    host: &crate::util::host::Host,
+    thread_id: &str,
+) -> Result<(), String> {
     storage::delete_thread_search(database, thread_id).await?;
-    storage::delete_tip_snapshots(database, thread_id).await?;
+    crate::changes::snapshot::forget_start(database, host, thread_id).await?;
     // Archiving keeps the journal (unarchiving expects its transcript back);
     // deleting is the one path that owns dropping it.
     storage::delete_thread_items(database, thread_id).await?;
@@ -509,7 +513,9 @@ mod tests {
         .await
         .unwrap();
 
-        super::delete_thread_rows(&database, "gone").await.unwrap();
+        super::delete_thread_rows(&database, &crate::util::host::Host::Native, "gone")
+            .await
+            .unwrap();
 
         assert_eq!(
             storage::read_pr_link(&database, "gone").await.unwrap(),

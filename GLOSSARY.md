@@ -306,21 +306,24 @@ chip, so it works on every harness and never titles the thread.
 _Avoid_: PR context, stack prompt
 
 **Changes page**:
-What a thread has changed in every repository it works in, read from git and laid
-out like a pull request's files. Its scope is the **Branch** (each git branch against
-its base) or **This thread** (only what moved since the **Start tips**).
+A thread's page of what changed, in two tabs. **This thread** is what the working
+tree holds now that it did not at the thread's **Start snapshot**. **Git** is what
+git says, as the working tree (staged and unstaged), what is unpushed, or the
+checked-out git branch against its base.
 _Avoid_: changes panel, outputs, diff view
 
 **Change segment**:
-One part of a **Changes page**: a stack PR against the PR below it, a git branch
-against its base, a branch that moved since the **Start tips**, or the uncommitted
-working tree. Notes left on its lines name the segment they belong to.
+One part of a **Changes page**, per repository: this thread's changes, the staged or
+the unstaged changes, the unpushed commits, or the git branch against its base. Notes
+left on its lines name the segment they belong to.
 _Avoid_: section, range, slice
 
-**Start tips**:
-Every git branch tip of a repository, and what was already uncommitted, recorded the
-first time a thread works in that repository. "This thread" compares against them.
-_Avoid_: snapshot (fine in code), baseline, start commit (that is a **PR link**'s)
+**Start snapshot**:
+A repository's whole working tree (untracked files included, ignored and very large
+files not) as a git tree, recorded the first time a thread works in that repository
+and pinned so git keeps it. "This thread" compares the working tree with it.
+_Avoid_: start tips (the older, branch-tip record), baseline, start commit (that is a
+**PR link**'s)
 
 **Agent review**:
 A review of a pull request, or of a whole Stack as one run, by an agent. It

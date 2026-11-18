@@ -42,6 +42,7 @@ mod sidebar_layout;
 mod sources;
 mod stack_worktrees;
 mod thread_snapshots;
+mod thread_start_trees;
 mod threads;
 mod turn_settings;
 mod turn_usage;
@@ -131,9 +132,9 @@ pub(crate) use stack_worktrees::{
     delete_stack_worktree, prune_stack_worktrees, read_worktree_purpose, read_worktree_purposes,
     write_stack_worktree,
 };
-pub(crate) use thread_snapshots::{
-    delete_tip_snapshots, read_tip_snapshot, recorded_snapshot_roots, write_tip_snapshot,
-    TipSnapshot,
+pub(crate) use thread_snapshots::{delete_tip_snapshots, read_tip_snapshot};
+pub(crate) use thread_start_trees::{
+    delete_start_trees, read_start_tree, read_start_trees, write_start_tree, StartTree,
 };
 pub(crate) use threads::{
     delete_thread_summary, invalidate_thread_detail, read_hidden_thread_ids,

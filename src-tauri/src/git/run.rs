@@ -67,18 +67,39 @@ fn git_argv<'a>(dir: &'a str, args: &[&'a str]) -> Vec<&'a str> {
     argv
 }
 
+/// How one git invocation runs, besides its arguments.
+struct Spawn<'a> {
+    timeout: Duration,
+    /// Stop reading stdout past this many bytes (and kill the child).
+    max_stdout: Option<usize>,
+    stdin: Option<&'a str>,
+    timeout_message: &'a str,
+    /// Added to the fixed environment (`git_env`).
+    env: &'a [(&'a str, &'a str)],
+}
+
+impl Spawn<'static> {
+    fn timed(timeout: Duration) -> Self {
+        Self {
+            timeout,
+            max_stdout: None,
+            stdin: None,
+            timeout_message: "git timed out",
+            env: &[],
+        }
+    }
+}
+
 fn spawn_git(
     host: &Host,
     dir: &Path,
     args: &[&str],
-    timeout: Duration,
-    max_stdout: Option<usize>,
-    stdin: Option<&str>,
-    timeout_message: &str,
+    how: Spawn<'_>,
 ) -> Result<CommandOutput, String> {
     let dir_str = host.path_string(dir);
     let argv = git_argv(&dir_str, args);
-    let env = git_env();
+    let mut env = git_env();
+    env.extend_from_slice(how.env);
     let spec = Run {
         host,
         program: "git",
@@ -86,12 +107,12 @@ fn spawn_git(
         args: &argv,
         env: &env,
         secret: None,
-        stdin,
-        timeout,
-        max_stdout,
+        stdin: how.stdin,
+        timeout: how.timeout,
+        max_stdout: how.max_stdout,
     };
     process::run(spec).map_err(|error| match error {
-        RunError::Timeout => timeout_message.to_string(),
+        RunError::Timeout => how.timeout_message.to_string(),
         error => run_error(host, &dir_str, error),
     })
 }
@@ -106,7 +127,7 @@ pub(crate) fn run_git(
     args: &[&str],
     timeout: Duration,
 ) -> Result<CommandOutput, String> {
-    spawn_git(host, dir, args, timeout, None, None, "git timed out")
+    spawn_git(host, dir, args, Spawn::timed(timeout))
 }
 
 /// `run_git` with `input` written to stdin, for `update-ref --stdin` and
@@ -117,15 +138,11 @@ pub(crate) fn run_git_with_input(
     args: &[&str],
     input: &str,
 ) -> Result<CommandOutput, String> {
-    spawn_git(
-        host,
-        dir,
-        args,
-        WRITE_TIMEOUT,
-        None,
-        Some(input),
-        "git timed out",
-    )
+    let how = Spawn {
+        stdin: Some(input),
+        ..Spawn::timed(WRITE_TIMEOUT)
+    };
+    spawn_git(host, dir, args, how)
 }
 
 /// `run_git` with a read timeout that stops after `max_bytes` of stdout and
@@ -137,15 +154,29 @@ pub(crate) fn run_git_capped(
     args: &[&str],
     max_bytes: usize,
 ) -> Result<CommandOutput, String> {
-    spawn_git(
-        host,
-        dir,
-        args,
-        READ_TIMEOUT,
-        Some(max_bytes),
-        None,
-        "git timed out",
-    )
+    let how = Spawn {
+        max_stdout: Some(max_bytes),
+        ..Spawn::timed(READ_TIMEOUT)
+    };
+    spawn_git(host, dir, args, how)
+}
+
+/// `run_git` with variables added to the fixed environment, and optional
+/// stdin: for plumbing that works on a separate index (`GIT_INDEX_FILE`) or
+/// writes a commit under a fixed identity. Write timeout.
+pub(crate) fn run_git_with_env(
+    host: &Host,
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    stdin: Option<&str>,
+) -> Result<CommandOutput, String> {
+    let how = Spawn {
+        stdin,
+        env,
+        ..Spawn::timed(WRITE_TIMEOUT)
+    };
+    spawn_git(host, dir, args, how)
 }
 
 /// The message for a git that never ran. Spawning in a folder that has been
@@ -174,15 +205,11 @@ pub(crate) fn run_git_network(
     dir: &Path,
     args: &[&str],
 ) -> Result<CommandOutput, String> {
-    spawn_git(
-        host,
-        dir,
-        args,
-        NETWORK_TIMEOUT,
-        None,
-        None,
-        "git timed out waiting for the remote",
-    )
+    let how = Spawn {
+        timeout_message: "git timed out waiting for the remote",
+        ..Spawn::timed(NETWORK_TIMEOUT)
+    };
+    spawn_git(host, dir, args, how)
 }
 
 /// Why a git mutation failed, coarse enough for the UI to pick a hint.

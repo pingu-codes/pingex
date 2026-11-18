@@ -1,11 +1,20 @@
 <!--
   The Changes page's segment rail: each repository the thread works in, and
-  under it its Change segments (stack PRs, git branches, the working tree)
-  with what each is compared with and how much it changes. Choosing one shows
-  its files.
+  under it its Change segments for the scope on show (this thread's changes,
+  staged and unstaged, unpushed, the branch against its base) with what each
+  is compared with and how much it changes. Choosing one shows its files.
 -->
 <script lang="ts">
-  import { FilePen, GitBranch, GitBranchPlus, GitPullRequest, Layers, Trash2, TriangleAlert } from "@lucide/svelte";
+  import {
+    FileCheck,
+    FilePen,
+    GitBranch,
+    GitPullRequest,
+    Layers,
+    MessagesSquare,
+    TriangleAlert,
+    Upload,
+  } from "@lucide/svelte";
   import { segmentKey } from "$lib/changes/changesPage";
   import LoadError from "$lib/components/LoadError.svelte";
   import type { ChangeSegment, RepoChanges } from "$lib/types";
@@ -25,16 +34,16 @@
 
   function iconFor(segment: ChangeSegment) {
     switch (segment.kind) {
-      case "stackPr":
-        return GitPullRequest;
-      case "uncommitted":
+      case "thread":
+        return MessagesSquare;
+      case "staged":
+        return FileCheck;
+      case "unstaged":
         return FilePen;
-      case "newBranch":
-        return GitBranchPlus;
-      case "deletedBranch":
-        return Trash2;
+      case "unpushed":
+        return Upload;
       default:
-        return GitBranch;
+        return segment.prNumber !== null ? GitPullRequest : GitBranch;
     }
   }
 </script>
@@ -58,8 +67,10 @@
       </header>
       {#if repo.error}
         <LoadError class="mx-1.5" title="Couldn't read {repo.label}" message={repo.error} {onRetry} />
+      {:else if repo.note}
+        <p class="px-1.5 text-[11px] text-surface-500">{repo.note}</p>
       {:else if repo.segments.length === 0}
-        <p class="px-1.5 text-[11px] text-surface-500">{repo.note ?? "No changes."}</p>
+        <p class="px-1.5 text-[11px] text-surface-500">No changes.</p>
       {/if}
       {#if repo.inProgress}
         <p class="flex gap-1.5 px-1.5 text-[11px] text-warning-700-300">
@@ -79,14 +90,8 @@
             : "hover:preset-tonal"}"
         >
           <span class="flex w-full items-center gap-1.5">
-            <Icon
-              size={13}
-              class="shrink-0 {segment.kind === "uncommitted" ? "text-warning-500" : "text-surface-500"}"
-            />
+            <Icon size={13} class="shrink-0 {segment.kind === "unstaged" ? "text-warning-500" : "text-surface-500"}" />
             <span class="min-w-0 flex-1 truncate text-xs font-medium" title={segment.label}>{segment.label}</span>
-            {#if segment.current && segment.kind !== "uncommitted"}
-              <span class="size-1.5 shrink-0 rounded-full bg-success-500" title="Checked out"></span>
-            {/if}
           </span>
           <span class="flex w-full items-center gap-1.5 pl-5 text-[10px] text-surface-500">
             <span class="min-w-0 flex-1 truncate" title="Compared with {segment.baseLabel}"
@@ -98,11 +103,7 @@
               <span class="shrink-0 tabular-nums text-error-600-400">−{segment.deletions}</span>
             {/if}
           </span>
-          {#if segment.needsRestack}
-            <span class="pl-5 text-[10px] text-warning-700-300">Not on top of the PR below</span>
-          {:else if segment.rewritten}
-            <span class="pl-5 text-[10px] text-warning-700-300">Rewritten since the thread started</span>
-          {:else if segment.note}
+          {#if segment.note}
             <span class="pl-5 text-[10px] text-surface-500">{segment.note}</span>
           {/if}
         </button>

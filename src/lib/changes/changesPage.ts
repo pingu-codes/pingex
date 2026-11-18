@@ -2,7 +2,33 @@
 // the file rail reads, viewed marks that follow a file's contents, and when a
 // running agent's changes are read again.
 
-import type { ChangeSegment, ChangeSegmentFile, PrFile, RepoChanges, ThreadChanges } from "$lib/types";
+import type {
+  ChangeSegment,
+  ChangeSegmentFile,
+  ChangesScope,
+  PrFile,
+  RepoChanges,
+  ThreadChanges,
+  WorkingSide,
+} from "$lib/types";
+
+/** The page's two tabs: what this thread changed, and what git says. */
+export type ChangesTab = "thread" | "git";
+/** The Git tab's views. */
+export type GitMode = Exclude<ChangesScope, "thread">;
+
+/** The scope a tab and Git view read. */
+export function scopeFor(tab: ChangesTab, mode: GitMode): ChangesScope {
+  return tab === "thread" ? "thread" : mode;
+}
+
+/** The side of `git status` a segment reads, for the Staged and Unstaged
+ *  segments; `null` for one compared by SHAs. */
+export function workingSide(segment: ChangeSegment | null | undefined): WorkingSide | null {
+  if (segment?.kind === "staged") return "staged";
+  if (segment?.kind === "unstaged") return "unstaged";
+  return null;
+}
 
 /** A segment and the repository it belongs to. */
 export type SegmentRef = { repo: RepoChanges; segment: ChangeSegment };
@@ -18,8 +44,7 @@ export function allSegments(changes: ThreadChanges | null | undefined): SegmentR
 
 /**
  * The segment to show. The one asked for (by key) while it exists; else one
- * holding `path`; else the checked-out branch's working tree, then the
- * checked-out branch, then whatever comes first.
+ * holding `path`; else the first.
  */
 export function pickSegment(
   changes: ThreadChanges | null | undefined,
@@ -31,7 +56,7 @@ export function pickSegment(
   if (wanted) {
     const kept = segments.find((ref) => segmentKey(ref.repo.root, ref.segment.id) === wanted);
     if (kept) return kept;
-    // A bare id (`/diff` asks for "uncommitted") matches in the first repository that has it.
+    // A bare id ("unstaged") matches in the first repository that has it.
     const byId = segments.find((ref) => ref.segment.id === wanted);
     if (byId) return byId;
   }
@@ -39,11 +64,7 @@ export function pickSegment(
     const holding = segments.find((ref) => ref.segment.files.some((file) => file.path === path));
     if (holding) return holding;
   }
-  return (
-    segments.find((ref) => ref.segment.kind === "uncommitted") ??
-    segments.find((ref) => ref.segment.current) ??
-    segments[0]
-  );
+  return segments[0];
 }
 
 /** What the file rail reads (path, status, counts) without any patch. */

@@ -429,6 +429,15 @@ CREATE TABLE IF NOT EXISTS review_inbox_snapshots (
      taken_at INTEGER NOT NULL,
      PRIMARY KEY (thread_id, root, refname)
  );
+ CREATE TABLE IF NOT EXISTS thread_start_trees (
+     thread_id TEXT NOT NULL,
+     root TEXT NOT NULL,
+     commit_sha TEXT NOT NULL,
+     skipped_large TEXT NOT NULL,
+     truncated INTEGER NOT NULL,
+     taken_at INTEGER NOT NULL,
+     PRIMARY KEY (thread_id, root)
+ );
  CREATE TABLE IF NOT EXISTS review_rules (
      id TEXT PRIMARY KEY,
      provider TEXT NOT NULL,

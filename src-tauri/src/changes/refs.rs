@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use crate::git::objects::{is_ancestor, resolve};
+use crate::git::objects::resolve;
 use crate::git::run::{run_git, run_git_with_input, READ_TIMEOUT};
 use crate::util::host::Host;
 
@@ -165,18 +165,6 @@ pub(super) fn merge_base(host: &Host, root: &Path, a: &str, b: &str) -> Option<S
     let output = run_git(host, root, &["merge-base", a, b], READ_TIMEOUT).ok()?;
     let sha = output.stdout.trim();
     (output.ok && !sha.is_empty()).then(|| sha.to_string())
-}
-
-pub(super) fn ancestor(host: &Host, root: &Path, ancestor_sha: &str, descendant: &str) -> bool {
-    is_ancestor(host, root, ancestor_sha, descendant).unwrap_or(false)
-}
-
-/// Whether the commit is still in the object database (not collected).
-pub(super) fn has_commit(host: &Host, root: &Path, sha: &str) -> bool {
-    let spec = format!("{sha}^{{commit}}");
-    run_git(host, root, &["cat-file", "-e", &spec], READ_TIMEOUT)
-        .map(|output| output.ok)
-        .unwrap_or(false)
 }
 
 /// The empty tree's id in this repository's hash, for diffing an unborn HEAD.

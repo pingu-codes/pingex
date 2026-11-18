@@ -1,9 +1,18 @@
 // The Changes page in the browser preview: every thread works in a Stack
-// worktree of `api` (two PRs, the upper one checked out, with uncommitted
-// edits) and on a git branch of `web`. Diffs are made up per path.
+// worktree of `api` (two PRs, the upper one checked out, with staged and
+// unstaged edits) and on a git branch of `web`. Each scope gets its own
+// segments; diffs are made up per path.
 
 import type { commands } from "$lib/bindings";
-import type { ChangeSegment, ChangeSegmentFile, PrFile, RepoChanges, ThreadChanges } from "$lib/types";
+import type {
+  ChangeSegment,
+  ChangeSegmentFile,
+  ChangesScope,
+  PrFile,
+  RepoChanges,
+  ThreadChanges,
+  WorkingSide,
+} from "$lib/types";
 import { addedFile } from "./factories";
 
 type Commands = typeof commands;
@@ -21,7 +30,6 @@ function listed(path: string, additions: number, deletions: number, status = "mo
     deletions,
     binary: false,
     contentKey: `${path}:${additions}:${deletions}`,
-    beforeThread: false,
   };
 }
 
@@ -36,9 +44,6 @@ function segment(
     prNumber: null,
     baseSha: sha("b"),
     headSha: sha("c"),
-    current: false,
-    rewritten: false,
-    needsRestack: false,
     note: null,
     totalFiles: extra.files.length,
     truncated: false,
@@ -48,7 +53,97 @@ function segment(
   };
 }
 
-function repos(): RepoChanges[] {
+const API_PURPOSE: RepoChanges["purpose"] = {
+  kind: "stack",
+  repoDir: API,
+  number: 7,
+  name: "billing",
+  baseRef: "main",
+  prs: [
+    { number: 41, title: "Ledger model", headRef: "billing/ledger" },
+    { number: 42, title: "Charge customers", headRef: "billing/charge" },
+  ],
+};
+
+function apiSegments(scope: ChangesScope): ChangeSegment[] {
+  switch (scope) {
+    case "thread":
+      return [
+        segment("thread", {
+          kind: "thread",
+          label: "This thread",
+          branch: "billing/charge",
+          baseLabel: "when this thread started",
+          baseSha: sha("t"),
+          headSha: sha("u"),
+          files: [listed("src/billing/charge.ts", 4, 1), listed("notes/plan.md", 6, 0, "added")],
+        }),
+      ];
+    case "status":
+      return [
+        segment("staged", {
+          kind: "staged",
+          label: "Staged",
+          branch: "billing/charge",
+          baseLabel: "HEAD",
+          baseSha: sha("2"),
+          headSha: null,
+          files: [listed("src/billing/charge.ts", 4, 1)],
+        }),
+        segment("unstaged", {
+          kind: "unstaged",
+          label: "Unstaged",
+          branch: "billing/charge",
+          baseLabel: "the index",
+          baseSha: sha("2"),
+          headSha: null,
+          files: [listed("notes/plan.md", 6, 0, "untracked")],
+        }),
+      ];
+    case "unpushed":
+      return [
+        segment("unpushed", {
+          kind: "unpushed",
+          label: "Unpushed on billing/charge",
+          branch: "billing/charge",
+          baseLabel: "origin/billing/charge",
+          baseSha: sha("1"),
+          headSha: sha("2"),
+          files: [listed("src/billing/charge.test.ts", 30, 0, "added")],
+        }),
+      ];
+    case "branch":
+      return [
+        segment("branch", {
+          label: "billing/charge · #42",
+          branch: "billing/charge",
+          prNumber: 42,
+          baseLabel: "#41",
+          baseSha: sha("1"),
+          headSha: sha("2"),
+          files: [listed("src/billing/charge.ts", 24, 3), listed("src/billing/charge.test.ts", 30, 0, "added")],
+        }),
+      ];
+  }
+}
+
+function webSegments(scope: ChangesScope): ChangeSegment[] {
+  if (scope !== "branch") return [];
+  return [
+    segment("branch", {
+      label: "billing-ui",
+      branch: "billing-ui",
+      baseLabel: "origin/main",
+      baseSha: sha("8"),
+      headSha: sha("9"),
+      files: [listed("src/routes/billing/+page.svelte", 40, 6)],
+    }),
+  ];
+}
+
+const ALL_SCOPES: ChangesScope[] = ["thread", "status", "unpushed", "branch"];
+
+function repos(scope: ChangesScope): RepoChanges[] {
   return [
     {
       root: API,
@@ -56,50 +151,8 @@ function repos(): RepoChanges[] {
       branch: "billing/charge",
       headSha: sha("2"),
       inProgress: null,
-      purpose: {
-        kind: "stack",
-        repoDir: API,
-        number: 7,
-        name: "billing",
-        baseRef: "main",
-        prs: [
-          { number: 41, title: "Ledger model", headRef: "billing/ledger" },
-          { number: 42, title: "Charge customers", headRef: "billing/charge" },
-        ],
-      },
-      segments: [
-        segment("pr:41", {
-          kind: "stackPr",
-          label: "#41 Ledger model",
-          branch: "billing/ledger",
-          prNumber: 41,
-          baseLabel: "origin/main",
-          baseSha: sha("0"),
-          headSha: sha("1"),
-          files: [listed("src/ledger/model.ts", 18, 0, "added"), listed("src/ledger/index.ts", 2, 0, "added")],
-        }),
-        segment("pr:42", {
-          kind: "stackPr",
-          label: "#42 Charge customers",
-          branch: "billing/charge",
-          prNumber: 42,
-          baseLabel: "#41",
-          baseSha: sha("1"),
-          headSha: sha("2"),
-          current: true,
-          files: [listed("src/billing/charge.ts", 24, 3), listed("src/billing/charge.test.ts", 30, 0, "added")],
-        }),
-        segment("uncommitted", {
-          kind: "uncommitted",
-          label: "Uncommitted",
-          branch: "billing/charge",
-          baseLabel: "HEAD",
-          baseSha: sha("2"),
-          headSha: null,
-          current: true,
-          files: [listed("src/billing/charge.ts", 4, 1), listed("notes/plan.md", 6, 0, "untracked")],
-        }),
-      ],
+      purpose: API_PURPOSE,
+      segments: apiSegments(scope),
       error: null,
       note: null,
     },
@@ -110,17 +163,7 @@ function repos(): RepoChanges[] {
       headSha: sha("9"),
       inProgress: null,
       purpose: null,
-      segments: [
-        segment("branch:billing-ui", {
-          label: "billing-ui",
-          branch: "billing-ui",
-          baseLabel: "origin/main",
-          baseSha: sha("8"),
-          headSha: sha("9"),
-          current: true,
-          files: [listed("src/routes/billing/+page.svelte", 40, 6)],
-        }),
-      ],
+      segments: webSegments(scope),
       error: null,
       note: null,
     },
@@ -169,22 +212,17 @@ function patchFor(file: ChangeSegmentFile): PrFile {
   );
 }
 
-function findSegment(root: string, base: string, head: string | null): ChangeSegment | undefined {
-  return repos()
-    .find((repo) => repo.root === root)
-    ?.segments.find((entry) => entry.baseSha === base && entry.headSha === head);
+function findSegment(root: string, base: string, head: string | null, side: WorkingSide | null = null) {
+  return ALL_SCOPES.flatMap((scope) => repos(scope))
+    .filter((repo) => repo.root === root)
+    .flatMap((repo) => repo.segments)
+    .find((entry) => entry.baseSha === base && entry.headSha === head && (side === null || entry.kind === side));
 }
 
 export const changesCommands = {
   gitThreadChanges: (_threadId, _cwd, scope): ThreadChanges => ({
     scope,
-    repos:
-      scope === "thread"
-        ? repos().map((repo) => ({
-            ...repo,
-            segments: repo.segments.filter((entry) => entry.current),
-          }))
-        : repos(),
+    repos: repos(scope),
     snapshotAt: scope === "thread" ? Math.floor(Date.now() / 1000) - 600 : null,
     readAt: Date.now(),
   }),
@@ -192,8 +230,8 @@ export const changesCommands = {
     files: (findSegment(repoDir, baseSha, headSha)?.files ?? []).map(patchFor),
     truncated: false,
   }),
-  gitWorkingDiff: (repoDir, baseSha) => ({
-    files: (findSegment(repoDir, baseSha, null)?.files ?? []).map(patchFor),
+  gitWorkingDiff: (repoDir, baseSha, side) => ({
+    files: (findSegment(repoDir, baseSha, null, side)?.files ?? []).map(patchFor),
     truncated: false,
   }),
 } satisfies {

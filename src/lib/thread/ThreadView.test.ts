@@ -464,7 +464,7 @@ describe("ThreadView in-progress work", () => {
     expect(screen.getByTitle("src/existing.ts")).toHaveTextContent(/existing\.ts\s*Edited/);
 
     await user.click(screen.getByText("Open Changes"));
-    expect(onOpenChanges).toHaveBeenCalledWith("thread-1", { path: null });
+    expect(onOpenChanges).toHaveBeenCalledWith("thread-1", { path: null, scope: "thread" });
   });
 
   it("marks a started file change as in flight before its patch arrives", async () => {
@@ -756,7 +756,7 @@ describe("ThreadView right panel", () => {
     await screen.findByRole("button", { name: /Worked/ });
 
     await user.click(await screen.findByTitle("src/lib/api.ts"));
-    expect(onOpenChanges).toHaveBeenCalledWith("thread-1", { path: "src/lib/api.ts" });
+    expect(onOpenChanges).toHaveBeenCalledWith("thread-1", { path: "src/lib/api.ts", scope: "thread" });
     expect(screen.queryByRole("complementary", { name: "Thread side panel" })).not.toBeInTheDocument();
   });
 

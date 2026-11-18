@@ -259,11 +259,11 @@ pub(crate) async fn review_link_thread(
     let created = desk(&window, &state, repo_dir)
         .link_thread(thread_id.clone(), number)
         .await?;
-    // The thread's start tips were taken before the worktree caught up with
-    // the PR: take them again, from where it starts now.
+    // The thread's Start snapshot was taken before the worktree caught up
+    // with the PR: take it again, from where it starts now.
     if created.moved {
         let ctx = state.ctx(&window);
-        storage::delete_tip_snapshots(&ctx.database(), &thread_id).await?;
+        crate::changes::snapshot::forget_start(&ctx.database(), &ctx.host(), &thread_id).await?;
         crate::changes::snapshot::record_start_tips(
             &ctx,
             &thread_id,

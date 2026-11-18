@@ -7,8 +7,9 @@ import type { ChangeNote } from "$lib/changes/notes";
 import DialogHost from "$lib/components/DialogHost.svelte";
 import { previewCommands } from "$lib/services/preview/commands";
 
-// The preview's thread works in a Stack worktree of `api`, opening on its
-// uncommitted changes, and on a git branch of `web`.
+// The preview's thread works in a Stack worktree of `api` and on a git branch
+// of `web`. Most tests open on Git → Working tree, whose patches are read from
+// the working tree.
 const THREAD = "1";
 
 function note(extra: Partial<ChangeNote> = {}): ChangeNote {
@@ -16,8 +17,8 @@ function note(extra: Partial<ChangeNote> = {}): ChangeNote {
     id: "n1",
     root: "/repos/api",
     repoLabel: "api",
-    segmentId: "uncommitted",
-    segmentLabel: "uncommitted changes",
+    segmentId: "staged",
+    segmentLabel: "staged changes",
     path: "src/charge.ts",
     side: "RIGHT",
     startLine: null,
@@ -29,9 +30,10 @@ function note(extra: Partial<ChangeNote> = {}): ChangeNote {
   };
 }
 
-function setup(notes: ChangeNote[] = []) {
+function setup(notes: ChangeNote[] = [], tab: "thread" | "git" = "git") {
   place(`changes:${THREAD}`, () => ({
-    scope: "branch" as const,
+    tab,
+    gitMode: "status" as const,
     segment: null,
     collapsedDirs: [],
     viewed: [],
@@ -53,6 +55,23 @@ function setup(notes: ChangeNote[] = []) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Changes page", () => {
+  it("opens on what this thread changed, and switches to what git says", async () => {
+    const user = setup([], "thread");
+    // The rail is drawn again for each scope's read.
+    const rail = () => screen.getByRole("navigation", { name: "Change segments" });
+    await waitFor(() => expect(within(rail()).getByText("This thread")).toBeInTheDocument());
+    expect(within(rail()).queryByText("Staged")).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "Git" }));
+    await waitFor(() => expect(within(rail()).getByText("Staged")).toBeInTheDocument());
+    expect(within(rail()).getByText("Unstaged")).toBeInTheDocument();
+    expect(within(rail()).queryByText("This thread")).toBeNull();
+
+    await user.click(screen.getByRole("radio", { name: "Branch vs base" }));
+    await waitFor(() => expect(within(rail()).getByText("billing/charge · #42")).toBeInTheDocument());
+    expect(within(rail()).getByText("vs #41")).toBeInTheDocument();
+  });
+
   it("asks before discarding notes that haven't been sent", async () => {
     const user = setup([note()]);
     const discard = await screen.findByRole("button", { name: "Discard" });

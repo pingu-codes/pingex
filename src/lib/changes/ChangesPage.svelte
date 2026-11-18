@@ -1,10 +1,11 @@
 <!--
-  A thread's Changes page: what the agent changed, the way a pull request
-  shows it. Each repository the thread works in is split into Change segments
-  (stack PRs, git branches, the working tree); choosing one lays its files out
-  in a tree beside their diffs. "This thread" narrows it to what moved since
-  the thread's start tips. It stays current while the agent works, and notes
-  left on lines go back to the agent as one message.
+  A thread's Changes page, in two tabs. "This thread" is what the working
+  tree holds now that it did not when the thread started (its Start
+  snapshot). "Git" is what git says: the working tree as `git status` splits
+  it, what is unpushed, or the branch against its base. Each repository the
+  thread works in lists its Change segments; choosing one lays its files out
+  in a tree beside their diffs. It stays current while the agent works, and
+  notes left on lines go back to the agent as one message.
 -->
 <script lang="ts">
   import { ChevronLeft, MessageSquareText, PanelLeft, RefreshCw, Send, X } from "@lucide/svelte";
@@ -15,12 +16,16 @@
   import ChangesRail from "$lib/changes/ChangesRail.svelte";
   import {
     allSegments,
+    type ChangesTab,
+    type GitMode,
     pickSegment,
     RefreshScheduler,
+    scopeFor,
     segmentFiles,
     segmentKey,
     totals,
     viewedKey,
+    workingSide,
   } from "$lib/changes/changesPage";
   import { type ChangeNote, noteEntry, notesMessage } from "$lib/changes/notes";
   import type { MenuEntry } from "$lib/components/actionMenu";
@@ -52,6 +57,7 @@
     title,
     initialPath = null,
     initialSegment = null,
+    initialScope = null,
     onBack,
     backLabel,
     onOpenThread,
@@ -62,6 +68,8 @@
     title: string;
     initialPath?: string | null;
     initialSegment?: string | null;
+    /** The scope to open on, else the one the page last showed. */
+    initialScope?: ChangesScope | null;
     onBack: () => void;
     backLabel: string;
     onOpenThread: () => void;
@@ -70,7 +78,8 @@
   // What the page had open, kept for when it is reached again.
   const left = untrack(() =>
     place(`changes:${threadId}`, () => ({
-      scope: "branch" as ChangesScope,
+      tab: "thread" as ChangesTab,
+      gitMode: "status" as GitMode,
       segment: null as string | null,
       collapsedDirs: [] as string[],
       viewed: [] as string[],
@@ -78,7 +87,10 @@
       notes: [] as ChangeNote[],
     })),
   );
-  let scope = $state<ChangesScope>(left.scope);
+  const opened = untrack(() => initialScope);
+  let tab = $state<ChangesTab>(opened ? (opened === "thread" ? "thread" : "git") : left.tab);
+  let gitMode = $state<GitMode>(opened && opened !== "thread" ? opened : left.gitMode);
+  const scope = $derived(scopeFor(tab, gitMode));
   let wanted = $state<string | null>(untrack(() => initialSegment) ?? left.segment);
   let collapsedDirs = $state<string[]>(left.collapsedDirs);
   const viewed = new SvelteSet<string>(left.viewed);
@@ -87,7 +99,8 @@
   /** Below its width the file tree is an overlay, shown on demand. */
   let filesOpen = $state(false);
   $effect(() => {
-    left.scope = scope;
+    left.tab = tab;
+    left.gitMode = gitMode;
     left.collapsedDirs = collapsedDirs;
     left.viewed = [...viewed];
     left.collapsed = [...collapsed];
@@ -115,14 +128,16 @@
 
   const repo = $derived<RepoChanges | null>(selected?.repo ?? null);
   const segment = $derived<ChangeSegment | null>(selected?.segment ?? null);
-  const working = $derived(segment?.kind === "uncommitted");
+  /** Staged or Unstaged: read from the index and the working tree, not by SHAs. */
+  const side = $derived(workingSide(segment));
+  const working = $derived(side !== null);
   const committedQuery = query("gitSegmentDiff", () =>
     repo && segment?.headSha && !working && segment.files.length > 0 && segment.baseSha
       ? [repo.root, segment.baseSha, segment.headSha]
       : null,
   );
   const workingQuery = query("gitWorkingDiff", () =>
-    repo && segment && working ? [repo.root, segment.baseSha] : null,
+    repo && segment && side ? [repo.root, segment.baseSha, side] : null,
   );
   const diffQuery = $derived(working ? workingQuery : committedQuery);
   const diff = $derived(diffQuery.value ?? null);
@@ -140,7 +155,7 @@
       lastSignature = null;
       return;
     }
-    const signature = `${repo.root}\u0000${segment.files.map((file) => `${file.path}:${file.contentKey}`).join("\u0000")}`;
+    const signature = `${repo.root}\u0000${segment.id}\u0000${segment.files.map((file) => `${file.path}:${file.contentKey}`).join("\u0000")}`;
     if (lastSignature !== null && lastSignature !== signature) {
       untrack(() => invalidate({ names: ["gitWorkingDiff"], repo: repo.root }));
     }
@@ -287,9 +302,17 @@
   // --- notes ------------------------------------------------------------------
 
   function segmentWords(at: ChangeSegment): string {
-    if (at.kind === "uncommitted") return "uncommitted changes";
+    switch (at.kind) {
+      case "thread":
+        return "this thread's changes";
+      case "staged":
+        return "staged changes";
+      case "unstaged":
+        return "unstaged changes";
+    }
     const branch = at.branch ? `branch \`${at.branch}\`` : at.label;
-    return at.prNumber !== null ? `${branch} (#${at.prNumber})` : branch;
+    const named = at.prNumber !== null ? `${branch} (#${at.prNumber})` : branch;
+    return at.kind === "unpushed" ? `unpushed commits on ${named}` : named;
   }
 
   function addNote(range: LineRange, body: string, replacement: string | null) {
@@ -381,9 +404,18 @@
     back: () => onBack(),
   };
 
-  const scopes = [
-    { value: "branch" as const, label: "Branch", title: "Each git branch against its base, as its PR shows it" },
-    { value: "thread" as const, label: "This thread", title: "Only what moved since this thread started" },
+  const tabs = [
+    {
+      value: "thread" as const,
+      label: "This thread",
+      title: "What changed in the working tree since this thread started",
+    },
+    { value: "git" as const, label: "Git", title: "What git says about the repository" },
+  ];
+  const gitModes = [
+    { value: "status" as const, label: "Working tree", title: "Staged and unstaged changes, as git status shows them" },
+    { value: "unpushed" as const, label: "Unpushed", title: "Commits on this branch that its upstream lacks" },
+    { value: "branch" as const, label: "Branch vs base", title: "This branch against its base, as its PR shows it" },
   ];
 </script>
 
@@ -441,7 +473,10 @@
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <Segmented label="Show changes" value={scope} options={scopes} onChange={(value) => (scope = value)} />
+        <Segmented label="Show changes" value={tab} options={tabs} onChange={(value) => (tab = value)} />
+        {#if tab === "git"}
+          <Segmented label="Git view" value={gitMode} options={gitModes} onChange={(value) => (gitMode = value)} />
+        {/if}
         {#if segment && files.length > 0}
           <button
             type="button"
@@ -523,16 +558,8 @@
                 · compared with <span class="font-mono">{segment.baseLabel}</span>
               </span>
             </div>
-            {#if segment.needsRestack}
-              <div class="rounded-md preset-tonal-warning p-2">
-                The PR below moved and this git branch is not on top of it, so this can include changes from the old
-                version of the PR below. Restack the stack to fix it.
-              </div>
-            {:else if segment.rewritten}
-              <div class="rounded-md preset-tonal-warning p-2">
-                The git branch was rewritten since the thread started. This compares the two tips, so it can include
-                changes from the base.
-              </div>
+            {#if repo.note}
+              <p class="text-surface-500">{repo.note}</p>
             {/if}
             {#if segment.note}
               <p class="text-surface-500">{segment.note}</p>
@@ -581,7 +608,13 @@
           {:else}
             <p class="empty-state">
               {overview.repos.find((candidate) => candidate.note)?.note ??
-                (scope === "thread" ? "Nothing has changed since this thread started." : "No changes.")}
+                (scope === "thread"
+                  ? "Nothing has changed since this thread started."
+                  : scope === "status"
+                    ? "The working tree is clean."
+                    : scope === "unpushed"
+                      ? "Everything is pushed."
+                      : "No changes.")}
             </p>
           {/if}
         </section>

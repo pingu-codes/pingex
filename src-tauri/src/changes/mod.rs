@@ -6,15 +6,20 @@
 //! git branches. Every repository is read from its own top level, never from
 //! the thread's directory, so paths are always root-relative.
 //!
-//! Two scopes answer two questions:
-//! - **Branch**: what each git branch adds over its base, as its pull request
-//!   would show it, plus the working tree's uncommitted changes.
-//! - **This thread**: what moved since the thread's start tips were recorded
-//!   (`storage::thread_snapshots`), plus the working tree.
+//! The scopes answer different questions:
+//! - **This thread**: what the working tree holds now that it did not when
+//!   the thread started, from the Start snapshot (`start_tree`). Commits,
+//!   checkouts and edits made through a shell all count; changes that were
+//!   already there, and other worktrees of the same repository, do not.
+//! - **Status**: `git status`, as a Staged and an Unstaged segment.
+//! - **Unpushed**: what the checked-out branch has that its upstream lacks.
+//! - **Branch**: the checked-out branch against its base, as its pull
+//!   request would show it.
 //!
-//! Every committed segment carries a `base_sha` chosen so the straight
-//! two-dot diff `base..head` is its answer; the patch read is SHA-keyed and
-//! cached. The uncommitted segment has no head: it is the working tree.
+//! A segment with a `head_sha` carries a `base_sha` chosen so the straight
+//! two-dot diff `base..head` is its answer (both may be trees); the patch read
+//! is SHA-keyed and cached. The Staged and Unstaged segments have no head:
+//! they read the index and the working tree.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,29 +31,38 @@ mod listing;
 mod refs;
 mod segments;
 pub(crate) mod snapshot;
+mod start_tree;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ChangesScope {
-    Branch,
     Thread,
+    Status,
+    Unpushed,
+    Branch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SegmentKind {
-    /// One pull request of a stack: its git branch against the one below.
-    StackPr,
+    /// The working tree now against the thread's Start snapshot.
+    Thread,
+    /// The index against `HEAD`.
+    Staged,
+    /// The working tree, untracked files included, against the index.
+    Unstaged,
+    /// The checked-out git branch against its upstream.
+    Unpushed,
     /// The checked-out git branch against its base.
     Branch,
-    /// The working tree, untracked files included, against `HEAD`.
-    Uncommitted,
-    /// A git branch that moved since the thread started.
-    Moved,
-    /// A git branch made since the thread started.
-    NewBranch,
-    /// A git branch deleted since the thread started.
-    DeletedBranch,
+}
+
+/// Which side of `git status` a working-tree diff reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum WorkingSide {
+    Staged,
+    Unstaged,
 }
 
 /// One file in a segment's listing (counts only, no patch).
@@ -66,33 +80,25 @@ pub(crate) struct ChangedFile {
     /// Names the file's new contents (a blob id), so "viewed" resets when the
     /// file changes again. `None` past the hashing cap.
     pub(crate) content_key: Option<String>,
-    /// The file already had uncommitted changes when the thread started.
-    pub(crate) before_thread: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChangeSegment {
-    /// Stable across reads: `uncommitted`, `pr:<n>`, `branch:<name>`,
-    /// `moved:<name>`, `new:<name>`, `deleted:<name>`.
+    /// Stable across reads: `thread`, `staged`, `unstaged`, `unpushed`,
+    /// `branch`.
     pub(crate) id: String,
     pub(crate) kind: SegmentKind,
     pub(crate) label: String,
     pub(crate) branch: Option<String>,
     pub(crate) pr_number: Option<i64>,
     /// What the segment is compared with, in words ("origin/main", "#101",
-    /// "tip at thread start").
+    /// "when this thread started").
     pub(crate) base_label: String,
     pub(crate) base_sha: String,
-    /// `None` for the working tree.
+    /// `None` for the Staged and Unstaged segments, which read the index
+    /// and the working tree.
     pub(crate) head_sha: Option<String>,
-    /// The git branch checked out (or, for `uncommitted`, always true).
-    pub(crate) current: bool,
-    /// The branch was rewritten (rebased, amended) rather than extended, so
-    /// a tip-to-tip diff can include changes from its base.
-    pub(crate) rewritten: bool,
-    /// The PR below moved and this branch is not on top of it any more.
-    pub(crate) needs_restack: bool,
     /// Why the segment has no files when it should, in words.
     pub(crate) note: Option<String>,
     pub(crate) files: Vec<ChangedFile>,
@@ -117,7 +123,8 @@ pub(crate) struct RepoChanges {
     pub(crate) segments: Vec<ChangeSegment>,
     /// The repository could not be read; the others still are.
     pub(crate) error: Option<String>,
-    /// Something to know about the segments, in words (no start tips yet).
+    /// Something to know about the segments, in words: no Start snapshot
+    /// yet, files left out of it, an older thread's approximate start.
     pub(crate) note: Option<String>,
 }
 
@@ -126,7 +133,8 @@ pub(crate) struct RepoChanges {
 pub(crate) struct ThreadChanges {
     pub(crate) scope: ChangesScope,
     pub(crate) repos: Vec<RepoChanges>,
-    /// When the earliest start tips were recorded (Thread scope).
+    /// When the earliest Start snapshot was taken (Thread scope), in Unix
+    /// seconds.
     pub(crate) snapshot_at: Option<i64>,
     /// Unix milliseconds of this read.
     pub(crate) read_at: i64,

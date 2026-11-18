@@ -333,6 +333,7 @@
               title={thread?.title ?? "Thread"}
               initialPath={view.changesPath}
               initialSegment={view.changesSegment}
+              initialScope={view.changesScope}
               onBack={goBack}
               backLabel={backLabel()}
               onOpenThread={() => (backLabel() === "Thread" ? goBack() : openThreadById(changesThread))}

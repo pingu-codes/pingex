@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChangeSegment, ChangeSegmentFile, RepoChanges, ThreadChanges } from "$lib/types";
-import { pickSegment, RefreshScheduler, segmentFiles, segmentKey, totals, viewedKey } from "./changesPage";
+import {
+  pickSegment,
+  RefreshScheduler,
+  scopeFor,
+  segmentFiles,
+  segmentKey,
+  totals,
+  viewedKey,
+  workingSide,
+} from "./changesPage";
 
 function file(path: string, extra: Partial<ChangeSegmentFile> = {}): ChangeSegmentFile {
   return {
@@ -11,7 +20,6 @@ function file(path: string, extra: Partial<ChangeSegmentFile> = {}): ChangeSegme
     deletions: 0,
     binary: false,
     contentKey: `blob-${path}`,
-    beforeThread: false,
     ...extra,
   };
 }
@@ -19,16 +27,13 @@ function file(path: string, extra: Partial<ChangeSegmentFile> = {}): ChangeSegme
 function segment(id: string, extra: Partial<ChangeSegment> = {}): ChangeSegment {
   return {
     id,
-    kind: id === "uncommitted" ? "uncommitted" : "stackPr",
+    kind: id === "unstaged" || id === "staged" ? id : "branch",
     label: id,
     branch: null,
     prNumber: null,
     baseLabel: "origin/main",
     baseSha: "b".repeat(40),
-    headSha: id === "uncommitted" ? null : "h".repeat(40),
-    current: false,
-    rewritten: false,
-    needsRestack: false,
+    headSha: id === "unstaged" || id === "staged" ? null : "h".repeat(40),
     note: null,
     files: [],
     totalFiles: 0,
@@ -54,34 +59,28 @@ function repo(root: string, segments: ChangeSegment[]): RepoChanges {
 }
 
 function changes(...repos: RepoChanges[]): ThreadChanges {
-  return { scope: "branch", repos, snapshotAt: null, readAt: 0 };
+  return { scope: "status", repos, snapshotAt: null, readAt: 0 };
 }
 
 describe("pickSegment", () => {
-  const stack = changes(
-    repo("/api", [
-      segment("pr:1", { files: [file("a.ts")] }),
-      segment("pr:2", { current: true, files: [file("b.ts")] }),
-      segment("uncommitted", { current: true, files: [file("c.ts")] }),
-    ]),
-    repo("/web", [segment("branch:feat", { current: true, files: [file("a.ts")] })]),
+  const status = changes(
+    repo("/api", [segment("staged", { files: [file("a.ts")] }), segment("unstaged", { files: [file("b.ts")] })]),
+    repo("/web", [segment("unstaged", { files: [file("a.ts")] })]),
   );
 
-  it("opens on the working tree, else the checked-out branch", () => {
-    expect(pickSegment(stack, null)?.segment.id).toBe("uncommitted");
-    const clean = changes(repo("/api", [segment("pr:1"), segment("pr:2", { current: true })]));
-    expect(pickSegment(clean, null)?.segment.id).toBe("pr:2");
+  it("opens on the first segment", () => {
+    expect(pickSegment(status, null)?.segment.id).toBe("staged");
   });
 
   it("keeps the chosen segment across reads, by repository and id", () => {
-    expect(pickSegment(stack, segmentKey("/web", "branch:feat"))?.repo.root).toBe("/web");
-    expect(pickSegment(stack, "pr:1")?.segment.id).toBe("pr:1");
+    expect(pickSegment(status, segmentKey("/web", "unstaged"))?.repo.root).toBe("/web");
+    expect(pickSegment(status, "unstaged")?.repo.root).toBe("/api");
     // Gone: falls back rather than showing nothing.
-    expect(pickSegment(stack, segmentKey("/api", "pr:9"))?.segment.id).toBe("uncommitted");
+    expect(pickSegment(status, segmentKey("/api", "thread"))?.segment.id).toBe("staged");
   });
 
   it("finds the segment holding a file it was opened on", () => {
-    expect(pickSegment(stack, null, "b.ts")?.segment.id).toBe("pr:2");
+    expect(pickSegment(status, null, "b.ts")?.segment.id).toBe("unstaged");
   });
 
   it("has nothing to pick when nothing changed", () => {
@@ -90,9 +89,24 @@ describe("pickSegment", () => {
   });
 });
 
+describe("scopes", () => {
+  it("reads This thread, else the Git view chosen", () => {
+    expect(scopeFor("thread", "unpushed")).toBe("thread");
+    expect(scopeFor("git", "unpushed")).toBe("unpushed");
+    expect(scopeFor("git", "status")).toBe("status");
+  });
+
+  it("reads Staged and Unstaged from git status, the rest by SHAs", () => {
+    expect(workingSide(segment("staged"))).toBe("staged");
+    expect(workingSide(segment("unstaged"))).toBe("unstaged");
+    expect(workingSide(segment("thread", { kind: "thread" }))).toBeNull();
+    expect(workingSide(null)).toBeNull();
+  });
+});
+
 describe("segmentFiles", () => {
   it("keeps the listing's order and marks files the diff left out", () => {
-    const listed = segment("uncommitted", {
+    const listed = segment("unstaged", {
       files: [file("z.ts"), file("new.ts", { status: "untracked" }), file("big.bin")],
     });
     const patched = [
@@ -130,7 +144,7 @@ describe("segmentFiles", () => {
 
 describe("viewedKey", () => {
   it("changes when the file's contents do", () => {
-    const at = segment("uncommitted");
+    const at = segment("unstaged");
     expect(viewedKey("/api", at, file("a.ts"))).toBe(viewedKey("/api", at, file("a.ts")));
     expect(viewedKey("/api", at, file("a.ts", { contentKey: "other" }))).not.toBe(viewedKey("/api", at, file("a.ts")));
     expect(viewedKey("/web", at, file("a.ts"))).not.toBe(viewedKey("/api", at, file("a.ts")));
@@ -143,7 +157,7 @@ describe("totals", () => {
       changes(
         repo("/api", [
           segment("pr:1", { files: [file("a.ts")], additions: 3, deletions: 1 }),
-          segment("uncommitted", { files: [file("a.ts"), file("b.ts")], additions: 2, deletions: 0 }),
+          segment("unstaged", { files: [file("a.ts"), file("b.ts")], additions: 2, deletions: 0 }),
         ]),
         repo("/web", [segment("branch:x", { files: [file("a.ts")], additions: 1, deletions: 1 })]),
       ),

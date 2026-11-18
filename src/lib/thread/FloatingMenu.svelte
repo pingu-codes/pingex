@@ -26,6 +26,7 @@
   import { type StatusBucket, statusBucket, statusTone } from "$lib/thread/agentStatus";
   import type { ContextStats } from "$lib/thread/contextUsage";
   import { changeLabel } from "$lib/thread/fileChanges";
+  import type { MenuChangesScope } from "$lib/thread/menuChanges";
   import { formatCost } from "$lib/thread/usageCost";
   import type { FileUpdateChange, SubagentDetail, ThreadChanges } from "$lib/types";
   import { fileIconFor } from "$lib/utils/fileIcons";
@@ -36,6 +37,8 @@
     plan,
     outputs,
     changes = null,
+    changesScope = "thread",
+    onChangesScope = () => {},
     sources,
     sideQuestionCount,
     subagents = [],
@@ -63,8 +66,12 @@
     /** Every file the thread's edits touched: what the menu lists when the
      *  thread works outside any Git repository. */
     outputs: FileUpdateChange[];
-    /** The thread's repositories, split by segment (Branch scope). */
+    /** The thread's repositories, split by segment, in `changesScope`. */
     changes?: ThreadChanges | null;
+    /** What the Changes section lists: this thread's changes, or the
+     *  working tree as git status shows it. */
+    changesScope?: MenuChangesScope;
+    onChangesScope?: (scope: MenuChangesScope) => void;
     sources: string[];
     sideQuestionCount: number;
     subagents?: SubagentDetail[];
@@ -99,10 +106,9 @@
     onPanelOpen?: () => void;
   } = $props();
 
-  /** What the checked-out git branches changed, then everything else, once
-   *  per file: the rows most likely to be what was just worked on. */
+  /** Each changed file once, across the segments in reading order. */
   const changeRows = $derived.by(() => {
-    const segments = allSegments(changes).sort((a, b) => Number(b.segment.current) - Number(a.segment.current));
+    const segments = allSegments(changes);
     const seen = new Set<string>();
     const rows: { key: string; path: string; additions: number; deletions: number }[] = [];
     for (const { repo, segment } of segments) {
@@ -118,6 +124,12 @@
   const changeTotals = $derived(totals(changes));
   /** No repository behind the thread: the edits it reported stand in. */
   const reportedOnly = $derived(!!changes && changes.repos.length === 0);
+  /** Why there is nothing to list, when a repository says (no Start snapshot yet). */
+  const changesNote = $derived(changes?.repos.find((repo) => repo.note)?.note ?? null);
+  const changeScopes: { value: MenuChangesScope; label: string; title: string }[] = [
+    { value: "thread", label: "This thread", title: "What changed since this thread started" },
+    { value: "status", label: "Git", title: "Staged and unstaged changes, as git status shows them" },
+  ];
   // The overview panel is persistent: it starts open and only the toggle
   // button closes it, so opening plan/sources/side questions keeps it around.
   let panel = $state(true);
@@ -295,6 +307,27 @@
       {/if}
 
       {@render section("Changes", reportedOnly ? outputs.length : changeTotals.files)}
+      {#if !reportedOnly}
+        <ToggleGroup
+          value={[changesScope]}
+          onValueChange={(details) => {
+            const next = details.value[0] as MenuChangesScope | undefined;
+            if (next && next !== changesScope) onChangesScope(next);
+          }}
+          aria-label="Which changes"
+          class="flex gap-1 overflow-visible rounded-none border-0 px-1 pb-1.5"
+        >
+          {#each changeScopes as option (option.value)}
+            <ToggleGroup.Item
+              value={option.value}
+              title={option.title}
+              class="h-auto rounded-full border border-surface-200-800 px-2 py-0.5 text-[10px] leading-normal font-medium text-surface-500 transition-colors hover:preset-tonal data-[state=on]:border-primary-500/40 data-[state=on]:bg-primary-500/15 data-[state=on]:text-primary-500"
+            >
+              {option.label}
+            </ToggleGroup.Item>
+          {/each}
+        </ToggleGroup>
+      {/if}
       {#if !changes}
         {@render empty("Reading changes…")}
       {:else if reportedOnly}
@@ -315,7 +348,10 @@
           </div>
         {/if}
       {:else if changeRows.length === 0}
-        {@render empty("No changes yet.")}
+        {@render empty(
+          changesNote ??
+            (changesScope === "thread" ? "Nothing changed since this thread started." : "The working tree is clean."),
+        )}
       {:else}
         <div class="max-h-56 overflow-y-auto">
           <!-- The first rows only; the Changes page has the rest. -->
