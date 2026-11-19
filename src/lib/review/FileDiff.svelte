@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Ellipsis, Pencil, Plus, Sparkles, X } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, Ellipsis, Pencil, Plus, Sparkles, X } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import ActionMenu from "$lib/components/ActionMenu.svelte";
   import type { MenuEntry, RowArgs } from "$lib/components/actionMenu";
@@ -31,6 +31,10 @@
     type DiffRow,
     type DiffSide,
     diffRows,
+    EXPAND_STEP,
+    type Expansion,
+    expandAll,
+    expandedRows,
     entryLabel,
     entryLocation,
     type FileCounts,
@@ -71,6 +75,7 @@
     afterLine,
     annotated,
     revealRow = null,
+    loadText,
   }: {
     file: PrFile;
     open: boolean;
@@ -108,9 +113,61 @@
     annotated?: ReadonlySet<string>;
     /** A row (`DiffRow.key`) to keep mounted: Cmd+F's current match is in it. */
     revealRow?: string | null;
+    /** Reads the file's new-side text, so unchanged lines can be expanded.
+     *  Absent: the diff shows only its hunks. */
+    loadText?: () => Promise<string | null>;
   } = $props();
 
-  const rows = $derived(diffRows(file));
+  /** The new side's lines, once an expand first reads them. */
+  let fileLines = $state<string[] | null>(null);
+  let shown = $state<Expansion>(new Map());
+  let expandError = $state<string | null>(null);
+  $effect(() => {
+    void file;
+    fileLines = null;
+    shown = new Map();
+    expandError = null;
+  });
+  async function readLines(): Promise<string[] | null> {
+    if (fileLines) return fileLines;
+    try {
+      const text = await loadText?.();
+      if (text == null) {
+        expandError = "This file's text can't be read.";
+        return null;
+      }
+      const lines = text.split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      fileLines = lines;
+      return lines;
+    } catch (error) {
+      expandError = String(error);
+      return null;
+    }
+  }
+  /** Reveal more of gap `gap`: a step down, a step up, or all of it; ⇧ expands the whole file. */
+  async function expand(event: MouseEvent, gap: number, direction: "down" | "up" | "all") {
+    const whole = event.shiftKey;
+    const lines = await readLines();
+    if (!lines) return;
+    if (whole) {
+      shown = expandAll(file, lines.length);
+      return;
+    }
+    const next = new Map(shown);
+    const current = next.get(gap) ?? { down: 0, up: 0 };
+    next.set(
+      gap,
+      direction === "all"
+        ? { down: lines.length, up: 0 }
+        : direction === "down"
+          ? { ...current, down: current.down + EXPAND_STEP }
+          : { ...current, up: current.up + EXPAND_STEP },
+    );
+    shown = next;
+  }
+
+  const rows = $derived(loadText ? expandedRows(file, diffRows(file), fileLines, shown) : diffRows(file));
   const chunks = $derived(chunkRows(rows));
   // Only mounted rows read it, so a file is highlighted as it nears the viewport.
   const highlighted = $derived(highlightFor(file));
@@ -246,7 +303,7 @@
     >
       <button
         type="button"
-        class="btn-icon btn-icon-sm hover:preset-tonal"
+        class="flex h-5 w-6 items-center justify-center rounded-base hover:preset-tonal"
         aria-label={toggleLabel}
         aria-expanded={open}
         onclick={onToggle}
@@ -347,7 +404,49 @@
 </section>
 
 {#snippet diffRow(row: DiffRow)}
-  {#if row.kind === "hunk"}
+  {#if row.kind === "gap"}
+    {@const last = row.gap === file.hunks.length}
+    {@const small = row.hidden !== null && row.hidden <= EXPAND_STEP}
+    <div class="ln bg-surface-100-900 text-surface-500">
+      <span class="col-span-3 flex! items-center justify-end gap-0.5 pr-1!">
+        {#if small}
+          <TooltipButton
+            label="Expand {plural(row.hidden ?? 0, "line")} (⇧-click: whole file)"
+            class="flex h-5 w-6 items-center justify-center rounded-base hover:preset-tonal"
+            onclick={(event: MouseEvent) => expand(event, row.gap, "all")}
+          >
+            <ChevronsUpDown size={14} />
+          </TooltipButton>
+        {:else}
+          {#if row.gap > 0}
+            <TooltipButton
+              label="Expand down (⇧-click: whole file)"
+              class="flex h-5 w-6 items-center justify-center rounded-base hover:preset-tonal"
+              onclick={(event: MouseEvent) => expand(event, row.gap, "down")}
+            >
+              <ChevronDown size={14} />
+            </TooltipButton>
+          {/if}
+          {#if !last}
+            <TooltipButton
+              label="Expand up (⇧-click: whole file)"
+              class="flex h-5 w-6 items-center justify-center rounded-base hover:preset-tonal"
+              onclick={(event: MouseEvent) => expand(event, row.gap, "up")}
+            >
+              <ChevronUp size={14} />
+            </TooltipButton>
+          {/if}
+        {/if}
+      </span>
+      <span class="text-xs">
+        {#if expandError}
+          {expandError}
+        {:else if row.hidden !== null}
+          {plural(row.hidden, "unchanged line")}
+        {/if}
+      </span>
+    </div>
+  {:else if row.kind === "hunk"}
     <div class="ln bg-surface-100-900 text-surface-500">
       <span></span><span></span><span></span><span data-find={row.key}>{row.header}</span>
     </div>
@@ -429,6 +528,9 @@
 {/snippet}
 
 {#snippet lineNumber(row: Extract<DiffRow, { kind: "line" }>, selected: boolean)}
+  {#if row.extra}
+    <span>{row.number}</span>
+  {:else}
   <button
     type="button"
     class="text-right {selected ? "font-semibold text-surface-900-100" : ""}"
@@ -440,6 +542,7 @@
   >
     {row.side === "LEFT" ? row.line.oldLine : row.line.newLine}
   </button>
+{/if}
 {/snippet}
 
 {#snippet pendingCard(entry: PendingEntry)}

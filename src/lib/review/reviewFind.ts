@@ -138,6 +138,7 @@ export function fileFindUnits(
       units.push({ id: row.key, text: row.header, path, row: row.key });
       continue;
     }
+    if (row.kind === "gap") continue;
     units.push({ id: row.key, text: row.line.content, path, row: row.key });
     const line = `${row.side}:${row.number}`;
     drawn.add(line);

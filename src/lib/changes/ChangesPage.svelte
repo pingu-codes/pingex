@@ -259,6 +259,19 @@
     untrack(() => reading.jumpTo(path));
   });
 
+  /** A changed file's whole new-side text: the working tree's for Unstaged,
+   *  the segment head's otherwise. Truncated text can't line up, so null. */
+  async function newText(path: string): Promise<string | null> {
+    if (!repo || !segment) return null;
+    if (side === "unstaged") {
+      const preview = await commands.readFilePreview(absolute(path), null);
+      return preview.problem || preview.truncated ? null : preview.text;
+    }
+    if (!segment.headSha) return null;
+    const contents = await commands.reviewFile(repo.root, segment.headSha, path);
+    return contents.truncated ? null : contents.text;
+  }
+
   function absolute(path: string): string {
     if (!repo) return path;
     const separator = repo.root.includes("\\") && !repo.root.includes("/") ? "\\" : "/";
@@ -583,6 +596,7 @@
                 {@const fileViewed = viewedPaths.has(file.path)}
                 <FileDiff
                   {file}
+                  loadText={side === "staged" ? undefined : () => newText(file.path)}
                   open={reading.isOpen(file.path)}
                   viewed={fileViewed}
                   counts={NO_COUNTS}

@@ -148,6 +148,13 @@
   const NO_PENDING: PendingEntry[] = [];
   const NO_COUNTS: FileCounts = { comments: 0, unresolved: 0, findings: 0 };
 
+  /** A changed file's whole text at the head, for expanding unchanged lines. */
+  async function headText(path: string): Promise<string | null> {
+    const sha = detail?.headSha;
+    if (!sha) return null;
+    const contents = await commands.reviewFile(repoDir, sha, path);
+    return contents.truncated ? null : contents.text;
+  }
   // svelte-ignore state_referenced_locally -- the page is keyed by PR.
   const review = new PrUnderReview({ repoDir, number, pending, viewer: () => viewer });
   const { viewed } = review.files;
@@ -902,6 +909,7 @@
                 afterLine={lineAnnotations}
                 annotated={annotatedLines?.get(file.path)}
                 revealRow={findRow?.path === file.path ? findRow.row : null}
+                loadText={() => headText(file.path)}
               >
                 {#snippet thread(found)}
                   {@render threadCard(found)}

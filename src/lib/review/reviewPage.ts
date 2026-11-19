@@ -13,7 +13,80 @@ export type DiffSide = "LEFT" | "RIGHT";
 
 export type DiffRow =
   | { kind: "hunk"; key: string; header: string }
-  | { kind: "line"; key: string; line: DiffLine; side: DiffSide; number: number };
+  | { kind: "line"; key: string; line: DiffLine; side: DiffSide; number: number; extra?: true }
+  /** Unchanged lines the diff leaves out, before hunk `gap` (or after the
+   *  last hunk when `gap` is the hunk count). `hidden` is null while the
+   *  file's length is unknown. */
+  | { kind: "gap"; key: string; gap: number; hidden: number | null };
+
+/** Lines revealed in each gap: `down` from its top, `up` from its bottom. */
+export type GapShown = { down: number; up: number };
+export type Expansion = ReadonlyMap<number, GapShown>;
+
+/** How many lines one click on a gap reveals. */
+export const EXPAND_STEP = 20;
+
+/** Gap `gap`'s new-side line span (inclusive; `to` null when the file's
+ *  length is unknown) and the old-minus-new line offset inside it. */
+export function gapSpan(file: PrFile, gap: number, lineCount: number | null) {
+  const hunks = file.hunks;
+  const prev = hunks[gap - 1];
+  const next = hunks[gap];
+  const from = prev ? prev.newStart + prev.newLines : 1;
+  const to = next ? next.newStart - 1 : lineCount;
+  const offset = next ? next.oldStart - next.newStart : prev ? prev.oldStart + prev.oldLines - from : 0;
+  return { from, to, offset };
+}
+
+/** Every gap's span shown in full: what ⇧-click on any gap reveals. */
+export function expandAll(file: PrFile, lineCount: number): Map<number, GapShown> {
+  const all = new Map<number, GapShown>();
+  for (let gap = 0; gap <= file.hunks.length; gap++) {
+    const { from, to } = gapSpan(file, gap, lineCount);
+    all.set(gap, { down: Math.max(0, (to ?? 0) - from + 1), up: 0 });
+  }
+  return all;
+}
+
+/** Gap rows and revealed context lines woven into `diffRows`. `lines` is the
+ *  head's text split into lines; null before it is read. */
+export function expandedRows(
+  file: PrFile,
+  rows: DiffRow[],
+  lines: readonly string[] | null,
+  shown: Expansion,
+): DiffRow[] {
+  if (file.hunks.length === 0 || file.status === "removed") return rows;
+  const out: DiffRow[] = [];
+  const context = (number: number, offset: number): DiffRow => ({
+    kind: "line",
+    key: `x${number}`,
+    line: { kind: "context", content: lines?.[number - 1] ?? "", oldLine: number + offset, newLine: number },
+    side: "RIGHT",
+    number,
+    extra: true,
+  });
+  const gapRows = (gap: number) => {
+    const { from, to, offset } = gapSpan(file, gap, lines ? lines.length : null);
+    if (to !== null && to < from) return;
+    const { down, up } = shown.get(gap) ?? { down: 0, up: 0 };
+    const size = to === null ? null : to - from + 1;
+    const top = lines ? Math.min(down, size ?? 0) : 0;
+    const bottom = lines ? Math.min(up, (size ?? 0) - top) : 0;
+    for (let n = from; n < from + top; n++) out.push(context(n, offset));
+    const hidden = size === null ? null : size - top - bottom;
+    // Before the head is read a trailing gap's length is unknown: offer it anyway.
+    if (hidden === null || hidden > 0) out.push({ kind: "gap", key: `g${gap}`, gap, hidden });
+    if (to !== null) for (let n = to - bottom + 1; n <= to; n++) out.push(context(n, offset));
+  };
+  let gap = 0;
+  for (const row of rows) {
+    if (row.kind === "hunk") gapRows(gap++);
+    out.push(row);
+  }
+  gapRows(gap);
+  return out;
+}
 
 /** Every hunk header and line of `file`, each line on the side a comment on
  *  it anchors to: removed lines on the base, the rest on the head. */
@@ -48,7 +121,7 @@ export function chunkRows(rows: DiffRow[], size = CHUNK_ROWS): RowChunk[] {
     const slice = rows.slice(start, start + size);
     let columns = 0;
     for (const row of slice) {
-      const text = row.kind === "hunk" ? row.header : row.line.content;
+      const text = row.kind === "hunk" ? row.header : row.kind === "gap" ? "" : row.line.content;
       let width = text.length;
       for (let at = text.indexOf("\t"); at >= 0; at = text.indexOf("\t", at + 1)) width += 7;
       columns = Math.max(columns, width);
