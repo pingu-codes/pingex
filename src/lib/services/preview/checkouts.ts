@@ -90,6 +90,7 @@ function addWorktree(path: string, branch: string): void {
       locked: true,
       lockReason: LOCK,
       isManagedPrWorktree: /^pr\/\d+$/.test(branch),
+      isReviewWorktree: false,
     }),
   );
 }

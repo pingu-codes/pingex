@@ -3935,6 +3935,12 @@ export type WorktreeEntry = {
 	 */
 	isManagedPrWorktree: boolean,
 	/**
+	 *  An agent review's own worktree (locked with
+	 *  `checkouts::REVIEW_WORKTREE_LOCK`): scaffolding for one run, never a
+	 *  sidebar row. Its thread files under the PR it reviews.
+	 */
+	isReviewWorktree: boolean,
+	/**
 	 *  What Pingex knows this worktree is for: a managed PR worktree's PR, or
 	 *  the stack a Stack worktree holds. Filled in by the `git_worktrees`
 	 *  command from the profile database.

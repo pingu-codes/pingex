@@ -158,6 +158,10 @@
         onOpenMemories={openMemories}
         memoriesOpen={view.memories}
         onOpenPullRequests={(path) => openPullRequests(path ?? null)}
+        onOpenReview={(repoDir, number) => {
+          const target = projectForCwd(repoDir);
+          if (target) openReview(target, number);
+        }}
         pullRequestsOpen={view.pullRequests || view.stackRepo !== null || view.reviewPr !== null}
         needsYou={needsYouByRepo()}
         onMenuAction={menuAction}

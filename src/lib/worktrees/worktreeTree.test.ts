@@ -82,13 +82,14 @@ describe("nestProjects", () => {
     expect(nested.children).toEqual({});
   });
 
-  it("skips temporary, missing and stale worktrees", () => {
+  it("skips temporary, Review, missing and stale worktrees", () => {
     const nested = nestProjects(
       [project("/repo")],
       {
         "/repo": [
           main,
           worktreeEntry({ path: "/tmp/a", isTemp: true }),
+          worktreeEntry({ path: "/home/worktrees-review/repo/run", isReviewWorktree: true }),
           worktreeEntry({ path: "/gone", missingDir: true }),
           worktreeEntry({ path: "/stale", prunable: true }),
         ],

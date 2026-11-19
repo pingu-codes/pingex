@@ -328,7 +328,9 @@ _Avoid_: start tips (the older, branch-tip record), baseline, start commit (that
 **Agent review**:
 A review of a pull request, or of a whole Stack as one run, by an agent. It
 runs as its own thread on any harness, in a Review worktree, and is filed
-under the PR (a stack's top). Its results come back as Findings.
+under the PR (a stack's top). The sidebar lists it as "Review #N" under the
+PR's worktree, or the repository's Agent reviews group, from the moment it
+is queued. Its results come back as Findings.
 _Avoid_: AI review, bot review, "Ask Codex" (the older composer pre-fill)
 
 **Review worktree**:

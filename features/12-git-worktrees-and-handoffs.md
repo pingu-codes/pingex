@@ -32,8 +32,9 @@ A new thread drafted in a worktree with a purpose shows a composer pill, on by d
 A toggle in the Projects header ("Nest worktrees under their repository") switches the sidebar between two layouts. The choice is a per-device preference (`sidebarPrefs.nestWorktrees`, in localStorage).
 
 - **Flat (default):** unchanged. Each adopted or discovered worktree is a top-level project next to its repository.
-- **Nested:** each folder project lists its linked worktrees (from `git worktree list`, fetched lazily per repository and skipping the main, temporary, missing and stale entries) as child rows above its threads.
+- **Nested:** each folder project lists its linked worktrees (from `git worktree list`, fetched lazily per repository and skipping the main, temporary, Review, missing and stale entries) as child rows above its threads.
   - An adopted worktree project moves under its repository and keeps every project affordance.
+  - A worktree row lists, above its threads, the agent reviews of the PR it holds ("Agent reviews", ADR 0009), and its header carries a marker while one is queued or running. Reviews of a PR with no drawn worktree list under the repository.
   - An **unadded worktree** is drawn as a muted child row. Its threads are the ones whose cwd is inside it, taken from bootstrap's `unfiledThreads` (cwds under no project) and from the repository's own threads (for worktrees inside the checkout, such as `.claude/worktrees/*`).
   - The row offers "New thread" (with the worktree as the exact `cwd`) and "Add to sidebar" (`add_worktree_project`). Starting a thread there does not adopt the worktree.
   - Its threads open under the repository project.

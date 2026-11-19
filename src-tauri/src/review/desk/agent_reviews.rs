@@ -740,6 +740,18 @@ mod tests {
         // Detached: the run adds no branch to the repository.
         assert_eq!(at(&["branch", "--show-current"]), "");
         assert!(fixture.desk.pr_checkout(7).await.unwrap().is_none());
+        // Listed as a Review worktree, so the sidebar never draws it.
+        let listed = crate::git::worktrees::read_worktrees(
+            &fixture.desk.host,
+            fixture.desk.dir(),
+            std::path::Path::new("/nonexistent-codex-home"),
+        )
+        .unwrap();
+        let entry = listed
+            .iter()
+            .find(|entry| std::path::Path::new(&entry.path).ends_with(&review.id))
+            .expect("the run's worktree is listed");
+        assert!(entry.is_review_worktree && !entry.is_managed_pr_worktree);
 
         // The agent left a file behind; the worktree goes all the same.
         std::fs::write(std::path::Path::new(&path).join("scratch.txt"), "notes").unwrap();

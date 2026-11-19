@@ -85,6 +85,7 @@ export function adoptableWorktrees(entries: WorktreeEntry[], projects: Project[]
       !entry.missingDir &&
       !entry.prunable &&
       !entry.isTemp &&
+      !entry.isReviewWorktree &&
       !entry.isManagedPrWorktree &&
       !listed.has(trimSlash(entry.path)),
   );

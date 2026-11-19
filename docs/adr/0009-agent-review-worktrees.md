@@ -35,9 +35,16 @@ which filled the agent's context before it had read anything.
 
 4. **The thread is filed under the PR with no worktree.**
    `review_agent_review_started` records the thread and writes its PR link
-   with `checkout_path` empty, before the first turn. Such a thread groups
-   under Reviews, stays readable, and is left out of the threads Ask agent and
-   Hand to agent offer to continue: it has nowhere to run.
+   with `checkout_path` empty, before the first turn. The sidebar files the
+   review, not the thread (`review/agentReviewFiling.ts`): under the PR's
+   worktree row when one is drawn (its managed PR worktree, the Stack
+   worktree holding it, or a worktree on its branch), else in the
+   repository's Agent reviews group. The row shows from the moment the run
+   is queued, says "Review #N" with its status, and opens the thread once
+   there is one. The Review worktree itself is never a sidebar row
+   (`WorktreeEntry::is_review_worktree`). The thread stays readable and is
+   left out of the threads Ask agent and Hand to agent offer to continue: it
+   has nowhere to run.
 
 5. **The prompt names what to read, not the source.** It gives each PR's base
    and head commits and its changed files with their line counts, and the

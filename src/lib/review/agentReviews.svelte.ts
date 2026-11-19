@@ -105,6 +105,24 @@ export async function refreshAgentReviews(repoDir: string): Promise<AgentReview[
   return list;
 }
 
+const loaded = new Set<string>();
+
+/** Read each repository's reviews once, for the sidebar; the queue keeps
+ *  them current from then on. */
+export function ensureAgentReviews(repoDirs: string[]): void {
+  for (const repoDir of repoDirs) {
+    if (loaded.has(repoDir)) continue;
+    loaded.add(repoDir);
+    void refreshAgentReviews(repoDir).catch(() => loaded.delete(repoDir));
+  }
+}
+
+/** Forget what was read, for tests and Home switches. */
+export function resetAgentReviews(): void {
+  agentReviews.byRepo = {};
+  loaded.clear();
+}
+
 /** Queue a run; it starts as soon as the queue has room. */
 export async function enqueueAgentReview(repoDir: string, request: AgentReviewRequest): Promise<AgentReview> {
   ensureQueue();
@@ -159,6 +177,10 @@ export function pumpAgentReviews(): Promise<void> {
       for (;;) {
         const claimed = await commands.reviewClaimAgentReviews();
         if (claimed.length === 0) break;
+        // Claimed runs read as starting while their worktrees are made.
+        for (const repoDir of new Set(claimed.map((review) => review.repoDir))) {
+          void refreshAgentReviews(repoDir).catch(() => []);
+        }
         await Promise.all(claimed.map(startRun));
       }
     } catch (cause) {

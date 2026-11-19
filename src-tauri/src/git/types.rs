@@ -109,6 +109,10 @@ pub(crate) struct WorktreeEntry {
     /// threads already file under the PR. Pingex makes my PRs' and stacks'
     /// worktrees too, on their real branches; those nest as worktrees do.
     pub(crate) is_managed_pr_worktree: bool,
+    /// An agent review's own worktree (locked with
+    /// `checkouts::REVIEW_WORKTREE_LOCK`): scaffolding for one run, never a
+    /// sidebar row. Its thread files under the PR it reviews.
+    pub(crate) is_review_worktree: bool,
     /// What Pingex knows this worktree is for: a managed PR worktree's PR, or
     /// the stack a Stack worktree holds. Filled in by the `git_worktrees`
     /// command from the profile database.

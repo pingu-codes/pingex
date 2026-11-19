@@ -11,7 +11,15 @@ import { gitStatusCache } from "$lib/worktrees/gitStatus.svelte";
 
 vi.mock("$lib/services/homeRouting", async (importOriginal) => {
   const actual = await importOriginal<typeof import("$lib/services/homeRouting")>();
-  return { ...actual, commands: { ...actual.commands, setProjectExpanded: vi.fn(() => Promise.resolve(null)) } };
+  return {
+    ...actual,
+    commands: {
+      ...actual.commands,
+      setProjectExpanded: vi.fn(() => Promise.resolve(null)),
+      // The preview desk's seeded agent reviews would add rows of their own.
+      reviewAgentReviews: vi.fn(() => Promise.resolve([])),
+    },
+  };
 });
 
 function project(pinned = false, threadPinned = false): Project {

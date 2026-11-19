@@ -25,11 +25,12 @@ export interface NestedProjects {
 }
 
 /**
- * Linked worktrees worth a row: on disk, not the main tree, not scaffolding.
- * A PR worktree Check out made is one like any other: it lives where
- * discovery lists it as a project, so leaving it out would put it at the top.
+ * Linked worktrees worth a row: on disk, not the main tree, not scaffolding
+ * (a temporary or Review worktree). A PR worktree Check out made is one like
+ * any other: it lives where discovery lists it as a project, so leaving it
+ * out would put it at the top.
  */
-function linked(entries: WorktreeEntry[], repoPath: string): WorktreeEntry[] {
+export function linked(entries: WorktreeEntry[], repoPath: string): WorktreeEntry[] {
   return entries.filter(
     (entry) =>
       !entry.isMain &&
@@ -37,6 +38,7 @@ function linked(entries: WorktreeEntry[], repoPath: string): WorktreeEntry[] {
       !entry.missingDir &&
       !entry.prunable &&
       !entry.isTemp &&
+      !entry.isReviewWorktree &&
       trimSlash(entry.path) !== trimSlash(repoPath),
   );
 }

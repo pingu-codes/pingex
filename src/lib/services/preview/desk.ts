@@ -206,6 +206,7 @@ function listCheckouts(checkouts: Map<string, PrCheckout>): void {
         locked: true,
         lockReason: "pingex pr worktree",
         isManagedPrWorktree: /^pr\/\d+$/.test(checkout.gitBranch ?? ""),
+        isReviewWorktree: false,
       }),
     );
   }

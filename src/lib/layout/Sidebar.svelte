@@ -19,6 +19,7 @@
     Search,
     Settings,
     Smartphone,
+    Sparkles,
     SquarePen,
     Star,
     Zap,
@@ -48,6 +49,14 @@
   import RepositoryMark from "$lib/repositories/RepositoryMark.svelte";
   import { ensureRepositories } from "$lib/repositories/repositoryStore.svelte";
   import SidebarRepositories from "$lib/repositories/SidebarRepositories.svelte";
+  import {
+    type AgentReviewRow,
+    agentReviewLabel,
+    agentReviewStatus,
+    fileAgentReviews,
+    type ReviewPlace,
+  } from "$lib/review/agentReviewFiling";
+  import { agentReviews, ensureAgentReviews } from "$lib/review/agentReviews.svelte";
   import { ensurePrLinks, prLinks } from "$lib/review/prLinks.svelte";
   import { fileReviewThreads, withoutTaken } from "$lib/review/reviewFiling";
   import { accountUsage } from "$lib/services/accountUsage.svelte";
@@ -75,12 +84,12 @@
   import { dragRegion } from "$lib/utils/dragRegion";
   import { errorMessage } from "$lib/utils/errors";
   import { relativeTime } from "$lib/utils/format";
-  import { basename } from "$lib/utils/path";
+  import { basename, trimSlash } from "$lib/utils/path";
   import BranchChip from "$lib/worktrees/BranchChip.svelte";
   import { ensureGitStatus, gitStatusCache } from "$lib/worktrees/gitStatus.svelte";
   import ProjectIcon from "$lib/worktrees/ProjectIcon.svelte";
   import { ensureWorktrees, worktreeMap } from "$lib/worktrees/worktreeMap.svelte";
-  import { nestProjects, type WorktreeChild } from "$lib/worktrees/worktreeTree";
+  import { linked, nestProjects, type WorktreeChild } from "$lib/worktrees/worktreeTree";
 
   let {
     projects,
@@ -116,6 +125,7 @@
     onOpenPullRequests,
     pullRequestsOpen = false,
     needsYou = {},
+    onOpenReview,
   }: {
     projects: Project[];
     account: Account | null;
@@ -167,6 +177,8 @@
     pullRequestsOpen?: boolean;
     /** PRs that need me, by repository folder, from the last inbox sync. */
     needsYou?: Record<string, number>;
+    /** Open a PR's review page: where a queued agent review's row leads. */
+    onOpenReview?: (repoDir: string, number: number) => void;
     /** Add an unadded worktree to the sidebar as a project. */
     onAddWorktreeProject?: (path: string) => void;
   } = $props();
@@ -177,28 +189,79 @@
   $effect(() => {
     void ensurePrLinks();
   });
+  const liveProjects = $derived(projects.filter((project) => !project.archived));
+  const reviewsScope = (path: string) => `reviews:${path}`;
+
+  // --- Agent reviews -------------------------------------------------------------
+  // Each review files under its PR's worktree row, or its repository's
+  // Agent reviews group, from the moment it is queued (`agentReviewFiling.ts`).
+  const nesting = $derived(sidebarPrefs.nestWorktrees);
+  const repoPaths = $derived(
+    liveProjects.filter((project) => project.kind === "folder").map((project) => project.path),
+  );
+  $effect(() => {
+    ensureAgentReviews(repoPaths);
+  });
+  const reviewPlaces = $derived.by((): ReviewPlace[] => {
+    const places: ReviewPlace[] = [];
+    const seen = new Set<string>();
+    if (nesting) {
+      for (const repoDir of repoPaths) {
+        for (const entry of linked(worktreeMap.byRepo[repoDir] ?? [], repoDir)) {
+          seen.add(trimSlash(entry.path));
+          places.push({ path: trimSlash(entry.path), repoDir, purpose: entry.purpose, branch: entry.branch });
+        }
+      }
+    }
+    // Added worktree projects carry their purpose even with nesting off.
+    for (const project of liveProjects) {
+      const purpose = project.purpose ?? null;
+      if (project.kind !== "worktree" || !purpose || seen.has(trimSlash(project.path))) continue;
+      places.push({ path: trimSlash(project.path), repoDir: purpose.repoDir, purpose, branch: null });
+    }
+    return places;
+  });
+  const agentFiling = $derived(
+    fileAgentReviews(
+      agentReviews.byRepo,
+      repoPaths,
+      reviewPlaces,
+      new Map([...liveProjects.flatMap((project) => project.threads), ...unfiledThreads].map((t) => [t.id, t])),
+      prLinks.byThread,
+    ),
+  );
+  const agentReviewRows = (path: string): AgentReviewRow[] => agentFiling.byPath[trimSlash(path)] ?? [];
+  /** Queued or running reviews under a row, for its header's marker. */
+  const activeReviews = (path: string) =>
+    agentReviewRows(path).filter((row) => row.review.status === "queued" || row.review.status === "running");
+  /** Ticks while a review runs, for its elapsed time. */
+  let now = $state(Date.now());
+  const anyRunning = $derived(
+    Object.values(agentReviews.byRepo).some((list) => list?.some((review) => review.status === "running")),
+  );
+  $effect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(() => (now = Date.now()), 15_000);
+    return () => clearInterval(timer);
+  });
+
   const filing = $derived(
     fileReviewThreads(
-      projects.filter((project) => !project.archived),
-      unfiledThreads,
+      liveProjects.map((project) => withoutTaken(project, agentFiling.taken)),
+      unfiledThreads.filter((thread) => !agentFiling.taken.has(thread.id)),
       prLinks.byThread,
     ),
   );
   const reviewThreads = (project: Project) => filing.reviews[project.path] ?? [];
-  const reviewsScope = (path: string) => `reviews:${path}`;
 
   const visibleProjects = $derived(
-    projects.filter((project) => !project.archived).map((project) => withoutTaken(project, filing.taken)),
+    liveProjects.map((project) => withoutTaken(withoutTaken(project, agentFiling.taken), filing.taken)),
   );
 
   // --- Worktree nesting --------------------------------------------------------
   // With nesting on, each repository row carries its worktrees: adopted
   // worktree projects move under it, and worktrees nobody added appear as
   // child rows holding the threads whose cwd is inside them.
-  const nesting = $derived(sidebarPrefs.nestWorktrees);
-  const repoPaths = $derived(
-    visibleProjects.filter((project) => project.kind === "folder").map((project) => project.path),
-  );
   $effect(() => {
     if (nesting) ensureWorktrees(repoPaths);
   });
@@ -211,7 +274,7 @@
       ? nestProjects(
           visibleProjects,
           worktreeMap.byRepo,
-          unfiledThreads.filter((thread) => !filing.taken.has(thread.id)),
+          unfiledThreads.filter((thread) => !filing.taken.has(thread.id) && !agentFiling.taken.has(thread.id)),
         )
       : null,
   );
@@ -468,6 +531,14 @@
     return activeTurns.list.includes(threadId) ? "working" : null;
   };
 
+  const TONE_CLASS = {
+    neutral: "preset-tonal text-surface-600-400",
+    primary: "preset-tonal-primary",
+    success: "preset-tonal-success",
+    warning: "preset-tonal-warning",
+    error: "preset-tonal-error",
+  } as const;
+
   const sideQuestionCount = (threadId: string) =>
     sideQuestions.filter((entry) => entry.parentThreadId === threadId).length;
 
@@ -651,6 +722,92 @@
   </div>
 {/snippet}
 
+{#snippet agentReviewRow(project: Project, row: AgentReviewRow)}
+  {@const review = row.review}
+  {@const status = agentReviewStatus(review, now)}
+  {@const thread = row.thread}
+  <div
+    class="group/thread relative rounded-md"
+    role="presentation"
+    data-testid="agent-review-row"
+    data-status={review.status}
+    {...thread ? contextMenuTrigger(threadTarget(project, thread)) : {}}
+  >
+    <button
+      onclick={() => (thread ? onSelectThread(project, thread.id) : onOpenReview?.(review.repoDir, review.number))}
+      class="flex w-full items-center gap-2 rounded-md py-1.5 pl-2 {thread
+        ? "pr-7"
+        : "pr-2"} text-left text-[12px] transition {thread && selectedThread === thread.id
+        ? "preset-tonal"
+        : "text-surface-700-300 hover:preset-tonal"}"
+      title={thread?.title ?? agentReviewLabel(review)}
+    >
+      {#if thread && threadActivity(thread.id) === "waiting"}
+        <span class="relative grid size-2 shrink-0 place-items-center" role="status" title="Waiting for your input">
+          <span class="absolute size-2 animate-ping rounded-full bg-warning-500/60"></span>
+          <span class="size-2 rounded-full bg-warning-500"></span>
+        </span>
+      {:else if review.status === "running"}
+        <span class="grid size-2 shrink-0 place-items-center" role="status" title="Working">
+          <span class="size-2 animate-pulse rounded-full bg-primary-500"></span>
+        </span>
+      {/if}
+      <Sparkles class="shrink-0 text-primary-500" size={11} />
+      <span class="min-w-0 flex-1 truncate font-medium">{agentReviewLabel(review)}</span>
+      {#if review.request.harness !== "codex"}
+        <span
+          class="shrink-0 rounded px-1 text-[9px] font-semibold uppercase tracking-wide text-surface-500 preset-tonal"
+          title="Runs on {harnessName(review.request.harness)}"
+        >
+          {harnessName(review.request.harness)}
+        </span>
+      {/if}
+      <span
+        class="shrink-0 rounded px-1 text-[10px] font-medium {TONE_CLASS[status.tone]}"
+        title={status.title}
+        data-testid="agent-review-status"
+        >{status.text}</span
+      >
+    </button>
+    {#if thread}
+      <button
+        type="button"
+        aria-label="Thread menu"
+        {...menuButton(threadTarget(project, thread))}
+        class="absolute right-0.5 top-1/2 size-6 -translate-y-1/2 row-action group-hover/thread:opacity-100"
+      >
+        <Ellipsis size={13} />
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet activeReviewMarker(path: string)}
+  {@const active = activeReviews(path)}
+  {#if active.length > 0}
+    {@const running = active.some((row) => row.review.status === "running")}
+    <span
+      class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-500/15 px-1.5 text-[9px] font-medium text-primary-500"
+      title="{active.length} agent review{active.length === 1 ? "" : "s"} {running ? "running" : "queued"}"
+      data-testid="active-review-marker"
+    >
+      <Sparkles class={running ? "animate-pulse" : ""} size={9} />
+      {active.length}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet agentReviewGroup(project: Project, path: string)}
+  {#if agentReviewRows(path).length > 0}
+    <div data-testid="agent-reviews-group" class="mb-0.5">
+      <div class="eyebrow px-2 pb-0.5 pt-1.5 text-[10px]">Agent reviews</div>
+      {#each agentReviewRows(path) as row (row.review.id)}
+        {@render agentReviewRow(project, row)}
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet folderNode(
   folder: SidebarFolder,
   project: Project | null,
@@ -774,6 +931,7 @@
         {#if project.kind === "worktree"}
           <FollowUpDot path={project.path} />
         {/if}
+        {@render activeReviewMarker(project.path)}
         <span class="shrink-0 text-[10px] text-surface-500">{projectHostLabel(project.path)}</span>
         {#if onAddRepository}
           <RepositoryMark path={project.path} />
@@ -821,6 +979,7 @@
       {/if}
     </div>
     <Collapsible.Content class="ml-[27px] border-l border-surface-200-800 pl-1.5">
+      {@render agentReviewGroup(project, project.path)}
       {#if reviewThreads(project).length > 0}
         <div data-testid="reviews-group" class="mb-0.5">
           <div class="eyebrow px-2 pb-0.5 pt-1.5 text-[10px]">Reviews</div>
@@ -837,7 +996,9 @@
         {/if}
       {/each}
       {#if project.threads.length === 0}
-        {#if worktreeChildren(project).length === 0 && reviewThreads(project).length === 0}
+        {#if worktreeChildren(project).length === 0 &&
+          reviewThreads(project).length === 0 &&
+          agentReviewRows(project.path).length === 0}
           <p class="px-2 py-2 text-xs text-surface-500">No Codex threads yet</p>
         {/if}
       {:else}
@@ -872,7 +1033,7 @@
 {#snippet unaddedRow(repo: Project, child: WorktreeChild)}
   <Collapsible
     class="min-w-0 items-stretch"
-    open={unaddedOpen[child.path] ?? false}
+    open={unaddedOpen[child.path] ?? activeReviews(child.path).length > 0}
     onOpenChange={({ open }) => (unaddedOpen[child.path] = open)}
   >
     <div class="group/unadded relative flex items-center rounded-md" data-testid="unadded-worktree">
@@ -890,6 +1051,7 @@
           >{child.name}</TooltipAnchor
         >
         <FollowUpDot path={child.path} />
+        {@render activeReviewMarker(child.path)}
         <span class="max-w-[6rem] shrink-0 truncate text-[10px] text-surface-500 group-hover/unadded:opacity-0"
           >{child.branch}</span
         >
@@ -923,8 +1085,11 @@
       {/if}
     </div>
     <Collapsible.Content class="ml-[27px] border-l border-surface-200-800 pl-1.5">
+      {@render agentReviewGroup(repo, child.path)}
       {#if child.threads.length === 0}
-        <p class="px-2 py-2 text-xs text-surface-500">No threads yet</p>
+        {#if agentReviewRows(child.path).length === 0}
+          <p class="px-2 py-2 text-xs text-surface-500">No threads yet</p>
+        {/if}
       {:else}
         {#each child.threads as thread (thread.id)}
           {@render threadRow(repo, thread, nestedScope(child.path))}

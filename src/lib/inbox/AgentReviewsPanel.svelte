@@ -21,7 +21,8 @@
       <div class="text-surface-500">No agent reviews running.</div>
     {/each}
     <div class="text-surface-500">
-      An agent review runs in the PR's worktree, so check the PR out first. Findings stay as drafts until you post them.
+      An agent review runs in a worktree of its own; no checkout needed. The sidebar shows each one under the PR's
+      worktree, or the repository's Agent reviews group. Findings stay as drafts until you post them.
     </div>
   </div>
 </section>
