@@ -183,6 +183,12 @@ pub(crate) async fn delete_thread_items(
         "DELETE FROM journaled_turns WHERE thread_id = ?",
         (thread_id,),
     )
+    .await?;
+    db::exec(
+        &connection,
+        "DELETE FROM thread_goal_events WHERE thread_id = ?",
+        (thread_id,),
+    )
     .await
 }
 
@@ -216,6 +222,17 @@ pub(crate) async fn copy_thread_items(
          ON CONFLICT(thread_id, turn_id) DO NOTHING",
         (to_thread_id, from_thread_id),
     )
+    .await?;
+    // The goal history comes along with the turns it sits between; events
+    // after turns the fork lacks are dropped when they are merged.
+    db::exec(
+        &connection,
+        "INSERT INTO thread_goal_events(thread_id, seq, turn_id, after_item_id, after_turn_id, change, goal, recorded_at)
+         SELECT ?, seq, turn_id, after_item_id, after_turn_id, change, goal, recorded_at
+         FROM thread_goal_events WHERE thread_id = ?
+         ON CONFLICT(thread_id, seq) DO NOTHING",
+        (to_thread_id, from_thread_id),
+    )
     .await
 }
 
@@ -247,6 +264,15 @@ pub(crate) async fn retain_thread_turns(
     db::exec(
         &connection,
         &format!("DELETE FROM journaled_turns WHERE thread_id = ? AND turn_id NOT IN ({list})"),
+        (thread_id,),
+    )
+    .await?;
+    db::exec(
+        &connection,
+        &format!(
+            "DELETE FROM thread_goal_events WHERE thread_id = ?
+             AND (turn_id NOT IN ({list}) OR after_turn_id NOT IN ({list}))"
+        ),
         (thread_id,),
     )
     .await

@@ -299,6 +299,23 @@ export const previewThread: ThreadDetail = {
       ],
     },
   ],
+  goalEvents: [
+    {
+      id: "goal-1",
+      change: "cleared",
+      goal: {
+        threadId: "1",
+        objective: "Debounce every search input in the app",
+        status: "paused",
+        tokenBudget: null,
+        tokensUsed: 42_000,
+        timeUsedSeconds: 300,
+        createdAt: 1,
+      },
+      recordedAt: Date.now() - 1_800_000,
+      afterTurnId: "t1",
+    },
+  ],
 };
 
 // --- History search and pagination (feature 11) ---

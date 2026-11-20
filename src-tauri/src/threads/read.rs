@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 
 use crate::codex::requests;
-use crate::storage::{self, JournaledItem, TurnSettings, UserInputAnswer};
+use crate::storage::{self, GoalEvent, JournaledItem, TurnSettings, UserInputAnswer};
 use crate::util::json::str_at;
 use crate::util::json::Json;
 use crate::AppState;
@@ -107,6 +107,8 @@ async fn read_harness_thread(
     });
     let answers = storage::read_user_input_answers(&database, &thread.thread_id).await?;
     merge_user_input_answers(&mut detail, &answers);
+    let goals = storage::read_goal_events(&database, &thread.thread_id).await?;
+    merge_goal_events(&mut detail, &goals);
     let settings = storage::read_turn_settings(&database, &thread.thread_id).await?;
     merge_turn_settings(&mut detail, &settings);
     Ok(detail)
@@ -160,6 +162,9 @@ async fn merge_local_items(
     merge_journaled_items(detail, &items, &complete);
     let answers = storage::read_user_input_answers(&ctx.database(), thread_id).await?;
     merge_user_input_answers(detail, &answers);
+    // After the journal: a goal change anchors after a journaled item.
+    let goals = storage::read_goal_events(&ctx.database(), thread_id).await?;
+    merge_goal_events(detail, &goals);
     let settings = storage::read_turn_settings(&ctx.database(), thread_id).await?;
     merge_turn_settings(detail, &settings);
     Ok(())
@@ -312,6 +317,77 @@ fn merge_user_input_answers(detail: &mut Value, answers: &[UserInputAnswer]) {
     }
 }
 
+/// Draw the thread's goal history. A change made inside a turn becomes a
+/// `goalChanged` item there; one made between turns goes in `goalEvents`,
+/// after the turn named by `afterTurnId` (`null`: before the first turn).
+fn merge_goal_events(detail: &mut Value, events: &[GoalEvent]) {
+    let turns: Vec<(String, Option<i64>)> = detail
+        .get("turns")
+        .and_then(Value::as_array)
+        .map(|turns| {
+            turns
+                .iter()
+                .filter_map(|turn| {
+                    let id = str_at(turn, "id")?.to_string();
+                    Some((id, turn.get("startedAt").and_then(Value::as_i64)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let has_turn = |id: &str| turns.iter().any(|(turn_id, _)| turn_id == id);
+    let mut between = Vec::new();
+    for event in events {
+        let id = format!("goal-{}", event.seq);
+        if let Some(turn_id) = event.turn_id.as_deref().filter(|turn_id| has_turn(turn_id)) {
+            insert_item(
+                detail,
+                turn_id,
+                &id,
+                event.after_item_id.as_deref(),
+                json!({
+                    "type": "goalChanged",
+                    "id": id,
+                    "change": event.change,
+                    "goal": event.goal,
+                    "recordedAt": event.recorded_at,
+                }),
+            );
+            continue;
+        }
+        let after_turn_id = event
+            .after_turn_id
+            .as_deref()
+            .filter(|turn_id| has_turn(turn_id))
+            .map(str::to_string)
+            .or_else(|| turn_before(&turns, event.recorded_at));
+        between.push(json!({
+            "id": id,
+            "change": event.change,
+            "goal": event.goal,
+            "recordedAt": event.recorded_at,
+            "afterTurnId": after_turn_id,
+        }));
+    }
+    if let Some(object) = detail.as_object_mut() {
+        object.insert("goalEvents".into(), Value::Array(between));
+    }
+}
+
+/// The turn a change recorded at `recorded_at` (Unix ms) followed, for one the
+/// journal could not place itself: the last turn started before it. Turns
+/// with no start time can't be compared, so with none to go on the change
+/// follows the last turn.
+fn turn_before(turns: &[(String, Option<i64>)], recorded_at: i64) -> Option<String> {
+    if turns.iter().all(|(_, started)| started.is_none()) {
+        return turns.last().map(|(id, _)| id.clone());
+    }
+    turns
+        .iter()
+        .rev()
+        .find(|(_, started)| started.is_some_and(|secs| secs * 1000 <= recorded_at))
+        .map(|(id, _)| id.clone())
+}
+
 /// Place one locally held item in its turn, right after the sibling it was
 /// captured next to in the real stream order (`after_item_id`). Item ids are
 /// opaque tool-call ids, not a sortable sequence, so there is no way to derive
@@ -371,6 +447,81 @@ pub(super) fn with_thread_settings(mut detail: Value, resume: Option<&Value>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn goal_event(
+        seq: i64,
+        change: &str,
+        turn_id: Option<&str>,
+        after_turn_id: Option<&str>,
+    ) -> GoalEvent {
+        GoalEvent {
+            seq,
+            turn_id: turn_id.map(Into::into),
+            after_item_id: None,
+            after_turn_id: after_turn_id.map(Into::into),
+            change: change.into(),
+            goal: json!({"objective": "Ship it"}),
+            recorded_at: seq * 10_000,
+        }
+    }
+
+    #[test]
+    fn goal_changes_go_inside_their_turn_or_between_turns() {
+        let mut detail = json!({"turns": [
+            {"id": "turn-1", "items": [{"id": "a"}, {"id": "b"}]},
+            {"id": "turn-2", "items": [{"id": "c"}]},
+        ]});
+        let mut anchored = goal_event(2, "complete", Some("turn-1"), None);
+        anchored.after_item_id = Some("a".into());
+        merge_goal_events(
+            &mut detail,
+            &[
+                goal_event(1, "set", None, None),
+                anchored,
+                goal_event(3, "cleared", None, Some("turn-2")),
+            ],
+        );
+        let ids: Vec<_> = detail["turns"][0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(ids, ["a", "goal-2", "b"]);
+        assert_eq!(detail["turns"][0]["items"][1]["type"], "goalChanged");
+        assert_eq!(detail["turns"][0]["items"][1]["change"], "complete");
+        let between = detail["goalEvents"].as_array().unwrap();
+        assert_eq!(between.len(), 2);
+        // No start times to go on: it follows the last turn.
+        assert_eq!(between[0]["afterTurnId"], "turn-2");
+        assert_eq!(between[1]["id"], "goal-3");
+        assert_eq!(between[1]["afterTurnId"], "turn-2");
+        assert_eq!(between[1]["goal"]["objective"], "Ship it");
+    }
+
+    #[test]
+    fn an_unplaced_goal_change_follows_the_last_turn_started_before_it() {
+        let mut detail = json!({"turns": [
+            {"id": "turn-1", "startedAt": 5, "items": []},
+            {"id": "turn-2", "startedAt": 50, "items": []},
+        ]});
+        merge_goal_events(
+            &mut detail,
+            &[
+                // Recorded at 10s: before either turn's work but after turn-1 began.
+                goal_event(1, "set", None, Some("turn-gone")),
+                // Recorded at 20s, in a turn the thread no longer has.
+                goal_event(2, "paused", Some("turn-gone"), None),
+            ],
+        );
+        let between = detail["goalEvents"].as_array().unwrap();
+        assert_eq!(between[0]["afterTurnId"], "turn-1");
+        assert_eq!(between[1]["afterTurnId"], "turn-1");
+
+        let mut early = json!({"turns": [{"id": "turn-1", "startedAt": 500, "items": []}]});
+        merge_goal_events(&mut early, &[goal_event(1, "set", None, None)]);
+        assert_eq!(early["goalEvents"][0]["afterTurnId"], Value::Null);
+    }
 
     fn answer(turn_id: &str, item_id: &str, after_item_id: Option<&str>) -> UserInputAnswer {
         UserInputAnswer {

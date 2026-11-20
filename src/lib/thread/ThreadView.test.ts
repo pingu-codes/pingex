@@ -1416,6 +1416,40 @@ describe("ThreadView /goal", () => {
     await waitFor(() => expect(screen.getByTestId("goal-status")).toHaveTextContent("complete"));
   });
 
+  it("keeps a cleared goal in the transcript, and sets it again", async () => {
+    const user = userEvent.setup();
+    const cleared = {
+      threadId: "thread-1",
+      objective: "keep the build green",
+      status: "complete",
+      tokenBudget: 400_000,
+      tokensUsed: 9,
+      timeUsedSeconds: 1,
+      createdAt: 1,
+    };
+    mocks.readThread.mockResolvedValueOnce({
+      ...detail(completedTurn()),
+      goalEvents: [
+        { id: "goal-1", change: "set", goal: { ...cleared, status: "active" }, recordedAt: 1, afterTurnId: null },
+        { id: "goal-2", change: "cleared", goal: cleared, recordedAt: 2, afterTurnId: "turn-1" },
+      ],
+    });
+    mocks.setThreadGoalBudget.mockResolvedValue({ ...cleared, status: "active", tokensUsed: 0 });
+    render(ThreadView, { threadId: "thread-1", cwd: "/projects/example", projectPath: "/projects/example" });
+
+    const markers = await screen.findAllByTestId("goal-marker");
+    expect(markers.map((marker) => marker.dataset.change)).toEqual(["set", "cleared"]);
+    expect(markers[1]).toHaveTextContent("Goal cleared");
+    expect(markers[1]).toHaveTextContent("keep the build green");
+    expect(screen.queryByTestId("goal-banner")).toBeNull();
+
+    await user.click(within(markers[1]).getByRole("button", { name: "Set again" }));
+
+    expect(mocks.setThreadGoal).toHaveBeenCalledWith("thread-1", "keep the build green");
+    await waitFor(() => expect(mocks.setThreadGoalBudget).toHaveBeenCalledWith("thread-1", 400_000));
+    expect(await screen.findByTestId("goal-banner")).toHaveTextContent("keep the build green");
+  });
+
   it("shows the budget's progress and caps it from the command", async () => {
     const user = userEvent.setup();
     mocks.readThread.mockResolvedValueOnce(detail());

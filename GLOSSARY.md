@@ -63,6 +63,15 @@ owns it — the app sets, pauses, caps and clears it over `thread/goal/*` and
 shows what Codex reports back. Codex-only today.
 _Avoid_: task, mission, loop
 
+**Goal event**:
+One change to a thread's Goal: set, edited, budget changed, a status move
+(paused, resumed, complete, …) or cleared. Codex keeps no goal history and
+deletes a goal on clear, so the journal records these itself
+(`storage/goals.rs`) and the transcript draws each as a marker where it
+happened: inside the turn it came in, or between turns. Spend alone is not a
+Goal event.
+_Avoid_: goal item, goal log
+
 **Steer**:
 A message sent into the turn that is running, which the agent reads at its
 next step without stopping (Codex `turn/steer`). Enter steers while a turn

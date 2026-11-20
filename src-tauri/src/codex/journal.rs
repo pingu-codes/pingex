@@ -229,6 +229,36 @@ fn journal_item(
     });
 }
 
+/// Where a goal change sits in the transcript. One that names a turn, or
+/// arrives while a turn is open, goes inside it after the last item streamed
+/// so far. The anchor is only peeked at: the goal row is not a journaled item,
+/// and later items must still anchor after the item that really preceded
+/// them. Anything else falls between turns, after the latest one started.
+///
+/// `goalPlacement` in `threadSession.svelte.ts` applies the same rule live.
+pub(crate) fn goal_placement(
+    thread_id: &str,
+    named_turn: Option<&str>,
+    open_turn: Option<&HashMap<String, String>>,
+    last_item_id: Option<&HashMap<String, String>>,
+    last_turn: Option<&HashMap<String, String>>,
+) -> crate::storage::GoalPlacement {
+    let turn = named_turn
+        .map(str::to_string)
+        .or_else(|| open_turn.and_then(|open| open.get(thread_id).cloned()));
+    match turn {
+        Some(turn_id) => crate::storage::GoalPlacement {
+            after_item_id: last_item_id.and_then(|items| items.get(&turn_id).cloned()),
+            turn_id: Some(turn_id),
+            after_turn_id: None,
+        },
+        None => crate::storage::GoalPlacement {
+            after_turn_id: last_turn.and_then(|last| last.get(thread_id).cloned()),
+            ..Default::default()
+        },
+    }
+}
+
 /// The `turn.id` a `turn/started` or `turn/completed` notification carries.
 fn turn_id(params: &Value) -> Option<&str> {
     params
@@ -267,6 +297,9 @@ pub(crate) struct TurnJournal {
     /// the only way to know which one it just closed — and a turn left open
     /// reads as still running for as long as the row survives.
     open_turn: Mutex<HashMap<String, String>>,
+    /// The latest turn seen starting on each thread. A goal change between
+    /// turns is drawn after it.
+    last_turn: Mutex<HashMap<String, String>>,
     app: AppHandle,
     /// Canonical home key this journal writes under, resolving the right
     /// per-home database from a background task.
@@ -327,6 +360,7 @@ impl TurnJournal {
             summaries: Mutex::new(HashMap::new()),
             patches: Mutex::new(HashMap::new()),
             open_turn: Mutex::new(HashMap::new()),
+            last_turn: Mutex::new(HashMap::new()),
             app,
             home_key,
             harness,
@@ -410,6 +444,9 @@ impl TurnJournal {
             self.track_turn(params, false);
             self.set_open_turn(params);
         }
+        if method == "thread/goal/updated" || method == "thread/goal/cleared" {
+            self.record_goal(method, params);
+        }
         if method == "turn/completed" {
             self.track_turn(params, true);
             if let (Some(thread_id), Some(turn_id)) = (
@@ -451,6 +488,48 @@ impl TurnJournal {
         if let Ok(mut open) = self.open_turn.lock() {
             open.insert(thread_id.to_string(), turn_id.to_string());
         }
+        if let Ok(mut last) = self.last_turn.lock() {
+            last.insert(thread_id.to_string(), turn_id.to_string());
+        }
+    }
+
+    /// Keep a goal change in the thread's goal history, which Codex does not
+    /// keep itself. Most `thread/goal/updated` notifications only report spend;
+    /// `record_goal_change` drops those.
+    fn record_goal(&self, method: &str, params: &Value) {
+        let Some(thread_id) = params.get("threadId").and_then(Value::as_str) else {
+            return;
+        };
+        let next = if method == "thread/goal/updated" {
+            match params.get("goal").filter(|goal| goal.is_object()) {
+                Some(goal) => Some(goal.clone()),
+                None => return,
+            }
+        } else {
+            None
+        };
+        let placement = {
+            let open = self.open_turn.lock().ok();
+            let last_item = self.last_item_id.lock().ok();
+            let last_turn = self.last_turn.lock().ok();
+            goal_placement(
+                thread_id,
+                params.get("turnId").and_then(Value::as_str),
+                open.as_deref(),
+                last_item.as_deref(),
+                last_turn.as_deref(),
+            )
+        };
+        let thread_id = thread_id.to_string();
+        self.write(|database| async move {
+            let _ = crate::storage::record_goal_change(
+                &database,
+                &thread_id,
+                next.as_ref(),
+                &placement,
+            )
+            .await;
+        });
     }
 
     fn clear_open_turn(&self, params: &Value) {
@@ -912,6 +991,39 @@ mod tests {
             Some(("turn-1".to_string(), "item_1".to_string()))
         );
         assert_eq!(stream_item_id(&json!({"turnId": "turn-1"})), None);
+    }
+
+    #[test]
+    fn a_goal_change_sits_in_its_turn_or_after_the_latest_one() {
+        let map = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let open = map(&[("t1", "turn-2")]);
+        let items = map(&[("turn-2", "call_4"), ("turn-1", "call_1")]);
+        let last = map(&[("t1", "turn-2"), ("t2", "turn-9")]);
+
+        // Named by the notification.
+        let named = goal_placement("t1", Some("turn-1"), Some(&open), Some(&items), Some(&last));
+        assert_eq!(named.turn_id.as_deref(), Some("turn-1"));
+        assert_eq!(named.after_item_id.as_deref(), Some("call_1"));
+        assert_eq!(named.after_turn_id, None);
+
+        // Unnamed, but a turn is running.
+        let running = goal_placement("t1", None, Some(&open), Some(&items), Some(&last));
+        assert_eq!(running.turn_id.as_deref(), Some("turn-2"));
+        assert_eq!(running.after_item_id.as_deref(), Some("call_4"));
+
+        // Idle: between turns, after the latest one.
+        let idle = goal_placement("t2", None, Some(&open), Some(&items), Some(&last));
+        assert_eq!(idle.turn_id, None);
+        assert_eq!(idle.after_turn_id.as_deref(), Some("turn-9"));
+
+        // A thread this process has seen no turn on.
+        let unseen = goal_placement("t3", None, Some(&open), Some(&items), Some(&last));
+        assert_eq!(unseen, crate::storage::GoalPlacement::default());
     }
 
     #[test]

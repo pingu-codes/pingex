@@ -371,6 +371,36 @@ describe("session events while no view is mounted", () => {
     expect(session.notice).toBeNull();
   });
 
+  it("marks each real goal change in the transcript, where it happened", async () => {
+    mocks.readThread.mockResolvedValueOnce(detail("thread-a", [{ id: "t1", status: "completed", items: [] }]));
+    const session = openSession("thread-a");
+    await settle();
+    const goal = { objective: "Ship", status: "active", tokensUsed: 0, createdAt: 1 };
+
+    // Between turns: after the latest one.
+    emit("thread/goal/updated", { threadId: "thread-a", goal });
+    // Spend alone is no change.
+    emit("thread/goal/updated", { threadId: "thread-a", goal: { ...goal, tokensUsed: 900 } });
+    mocks.activeTurns.list = ["thread-a"];
+    emit("turn/started", { threadId: "thread-a", turn: { id: "t2" } });
+    // Inside the turn it names.
+    emit("thread/goal/updated", { threadId: "thread-a", turnId: "t2", goal: { ...goal, status: "complete" } });
+    mocks.activeTurns.list = [];
+    emit("turn/completed", { threadId: "thread-a", turn: { id: "t2", status: "completed" } });
+    emit("thread/goal/cleared", { threadId: "thread-a" });
+
+    const thread = session.thread!;
+    expect(thread.goalEvents?.map((event) => [event.change, event.afterTurnId])).toEqual([
+      ["set", "t1"],
+      ["cleared", "t2"],
+    ]);
+    // The cleared goal is still there to read.
+    expect(thread.goalEvents?.[1].goal.objective).toBe("Ship");
+    const t2 = thread.turns.find((turn) => turn.id === "t2")!;
+    expect(t2.items.filter((item) => item.type === "goalChanged").map((item) => item.change)).toEqual(["complete"]);
+    expect(session.goal).toBeNull();
+  });
+
   it("invalidates the cache when another client reverts the thread", async () => {
     await leaveWorking("thread-a");
     mocks.invalidateThreadCache.mockClear();

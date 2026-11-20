@@ -126,6 +126,17 @@ const DDL: &str = "CREATE TABLE IF NOT EXISTS metadata (
      complete INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (thread_id, turn_id)
  );
+ CREATE TABLE IF NOT EXISTS thread_goal_events (
+     thread_id TEXT NOT NULL,
+     seq INTEGER NOT NULL,
+     turn_id TEXT,
+     after_item_id TEXT,
+     after_turn_id TEXT,
+     change TEXT NOT NULL,
+     goal TEXT NOT NULL,
+     recorded_at INTEGER NOT NULL,
+     PRIMARY KEY (thread_id, seq)
+ );
  CREATE TABLE IF NOT EXISTS turn_settings (
      thread_id TEXT NOT NULL,
      turn_id TEXT NOT NULL,

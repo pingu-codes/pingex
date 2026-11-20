@@ -7,6 +7,7 @@ import GoalBudgetDialog from "$lib/thread/GoalBudgetDialog.svelte";
 import { parseTokenBudget } from "$lib/thread/goalBudget";
 import type { ThreadSession } from "$lib/thread/threadSession.svelte";
 import { toastError } from "$lib/toaster";
+import type { ThreadGoal } from "$lib/types";
 import { errorMessage } from "$lib/utils/errors";
 import { formatTokensShort } from "$lib/utils/format";
 
@@ -56,7 +57,7 @@ export function goalCommands(context: GoalContext) {
       try {
         if (argument) {
           await commands.threadGoalClear(current);
-          session.setGoal(null);
+          session.recordGoal(null);
           session.notice = "Goal cleared.";
         } else {
           const held = await getThreadGoal(current);
@@ -99,7 +100,7 @@ export function goalCommands(context: GoalContext) {
     if (!session.id || !goal) return false;
     try {
       const updated = await setThreadGoalBudget(session.id, tokens);
-      session.setGoal({ ...goal, ...updated, objective: updated.objective || goal.objective });
+      session.recordGoal({ ...goal, ...updated, objective: updated.objective || goal.objective });
       session.notice =
         tokens === null ? "Goal budget lifted." : `Goal budget set: ${formatTokensShort(tokens)} tokens.`;
       return true;
@@ -153,7 +154,7 @@ export function goalCommands(context: GoalContext) {
       const id = await session.live();
       // No notice: the goal banner confirms it, and the goal's first turn would
       // clear a notice the moment it appeared.
-      session.setGoal(await setThreadGoal(id, objective));
+      session.recordGoal(await setThreadGoal(id, objective));
       // A goal-only thread has no turn to name it from, so the objective titles
       // it: shown at once, then refined by the namer.
       if (fresh) nameFromOpening(id, [{ type: "text", text: objective }]);
@@ -173,7 +174,7 @@ export function goalCommands(context: GoalContext) {
     if (!goal || !session.id) return;
     const status = goal.status === "active" ? "paused" : "active";
     try {
-      session.setGoal({ ...goal, ...(await setThreadGoalStatus(session.id, status)), objective: goal.objective });
+      session.recordGoal({ ...goal, ...(await setThreadGoalStatus(session.id, status)), objective: goal.objective });
     } catch (cause) {
       toastError(errorMessage(cause));
     }
@@ -184,11 +185,21 @@ export function goalCommands(context: GoalContext) {
     if (!session.id) return;
     try {
       await commands.threadGoalClear(session.id);
-      session.setGoal(null);
+      session.recordGoal(null);
     } catch (cause) {
       toastError(errorMessage(cause));
     }
   }
 
-  return { run, set, editBudget, toggle, clear };
+  /**
+   * A transcript marker's "Set again": bring a past goal back as the active
+   * one, with the budget it had. `set` asks before replacing a different goal.
+   */
+  async function restore(goal: ThreadGoal) {
+    const session = context.session();
+    if (!(await set(goal.objective))) return;
+    if (goal.tokenBudget) await applyBudget(session, goal.tokenBudget);
+  }
+
+  return { run, set, editBudget, toggle, clear, restore };
 }

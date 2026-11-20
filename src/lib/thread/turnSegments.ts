@@ -72,6 +72,7 @@ const DRAWN_BY_WORK_ITEM: Record<KnownThreadItemType, boolean> = {
   contextCompaction: true,
   functionCallOutput: true,
   userInputAnswered: true,
+  goalChanged: true,
   hookPrompt: true,
   reasoning: true,
   commandExecution: true,
@@ -152,7 +153,8 @@ export function splitTurn(turn: Turn, harness?: string | null) {
       item.type === "agentMessage" ||
       item.type === "plan" ||
       item.type === "contextCompaction" ||
-      item.type === "userInputAnswered"
+      item.type === "userInputAnswered" ||
+      item.type === "goalChanged"
     ) {
       work = null;
       body.push({ kind: "message", item });

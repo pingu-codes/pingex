@@ -99,6 +99,41 @@ export interface ThreadGoal {
   tokenBudget: number | null;
   tokensUsed: number;
   timeUsedSeconds: number;
+  /** Unix seconds. A new goal gets a new `createdAt`; an edit keeps it. */
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+/**
+ * What one goal event says happened: `set`, `edited`, `budget`, `cleared`,
+ * or the status the goal moved to (`active` after a pause reads "Resumed").
+ */
+export type GoalChange =
+  | "set"
+  | "edited"
+  | "budget"
+  | "cleared"
+  | "status"
+  | "active"
+  | "paused"
+  | "blocked"
+  | "usageLimited"
+  | "budgetLimited"
+  | "complete";
+
+/**
+ * A goal change made between turns, recorded by the app (Codex keeps no goal
+ * history). One made inside a turn is a `goalChanged` item instead.
+ */
+export interface GoalEvent {
+  id: string;
+  change: GoalChange;
+  /** The goal after the change; for `cleared`, the goal that was cleared. */
+  goal: ThreadGoal;
+  /** Unix milliseconds. */
+  recordedAt: number;
+  /** The turn this follows; `null` when it came before the first turn. */
+  afterTurnId: string | null;
 }
 
 export interface FileUpdateChange {
@@ -173,9 +208,9 @@ export interface McpElicitationOption {
 
 /**
  * Every item type this app knows about: the `ThreadItem` variants the
- * app-server v2 protocol defines, plus `userInputAnswered`, which the app
- * builds itself because Codex's thread projection has no item for an answered
- * question.
+ * app-server v2 protocol defines, plus two the app builds itself because
+ * Codex's thread projection has no item for them: `userInputAnswered` (an
+ * answered question) and `goalChanged` (a change to the thread's goal).
  *
  * Codex adds item types faster than this app adopts them, so an item's `type`
  * is still any string — see `ThreadItem.type`. What this list buys is the
@@ -203,6 +238,7 @@ export const THREAD_ITEM_TYPES = [
   "contextCompaction",
   "functionCallOutput",
   "userInputAnswered",
+  "goalChanged",
 ] as const;
 
 export type KnownThreadItemType = (typeof THREAD_ITEM_TYPES)[number];
@@ -286,6 +322,10 @@ export interface ThreadItem {
   name?: string;
   namespace?: string | null;
   output?: string | ToolOutputPart[];
+  // goalChanged (recorded by the app; Codex has no goal items)
+  change?: GoalChange;
+  goal?: ThreadGoal;
+  recordedAt?: number;
   // userInputAnswered
   questions?: {
     id: string;
@@ -431,6 +471,8 @@ export interface ThreadDetail {
   harness?: string | null;
   cwd: string;
   turns: Turn[];
+  /** Goal changes made between turns, in order. */
+  goalEvents?: GoalEvent[];
   subagentModelPolicy?: SubagentPolicy | null;
   subagentReasoningEffortPolicy?: SubagentPolicy | null;
 }
@@ -672,7 +714,7 @@ type ReasoningEventParams = { threadId: string; turnId: string; itemId: string }
 interface CodexEventOverrides {
   "thread/started": { thread: { id?: string; parentThreadId?: string | null } | null };
   "thread/status/changed": { threadId: string };
-  "thread/goal/updated": { threadId: string; goal: ThreadGoal | null };
+  "thread/goal/updated": { threadId: string; turnId?: string | null; goal: ThreadGoal | null };
   "thread/goal/cleared": { threadId: string };
   /** The harness moved the thread between plan and default mode on its own. */
   "thread/collaborationMode/changed": { threadId: string; mode: "plan" | "default" };

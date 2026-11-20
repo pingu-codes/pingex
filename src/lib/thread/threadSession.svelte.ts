@@ -25,6 +25,7 @@ import {
 import { activeTurns, type CodexEvent, threadTokenUsage } from "$lib/services/codexEvents.svelte";
 import { commands } from "$lib/services/homeRouting";
 import { requestAutoName } from "$lib/thread/autoName";
+import { goalChange } from "$lib/thread/goalHistory";
 import { ThreadQueue } from "$lib/thread/threadQueue.svelte";
 import { applyThreadEvent, BUFFERING_NOTICE, ensureTurn, finalizeRunningTurns } from "$lib/thread/threadStream";
 import { toastError } from "$lib/toaster";
@@ -260,6 +261,42 @@ export class ThreadSession {
   setGoal(goal: ThreadGoal | null): void {
     this.#goalEpoch++;
     this.goal = goal;
+  }
+
+  #goalMarkers = 0;
+
+  /**
+   * Set the goal as a change the transcript should show: a marker where it
+   * happened, the same one the journal records for a reload. Seeding the goal
+   * on load is not a change and uses `setGoal`. The goal commands call this
+   * before Codex's matching notification arrives, which then compares equal.
+   *
+   * Placement follows `goal_placement` in `src-tauri/src/codex/journal.rs`:
+   * inside the turn the change names, or the running one; otherwise between
+   * turns, after the latest.
+   */
+  recordGoal(next: ThreadGoal | null, turnId?: string | null): void {
+    const change = goalChange(this.goal, next);
+    const goal = next ?? this.goal;
+    const thread = this.thread;
+    if (change && goal && thread) {
+      const marker = {
+        id: `goal-live-${++this.#goalMarkers}`,
+        change,
+        goal: { ...goal },
+        recordedAt: Date.now(),
+      };
+      const turn =
+        (turnId ? thread.turns.find((candidate) => candidate.id === turnId) : undefined) ??
+        thread.turns.filter((candidate) => candidate.status === "inProgress").at(-1);
+      if (turn) {
+        turn.items.push({ type: "goalChanged", ...marker });
+      } else {
+        thread.goalEvents = [...(thread.goalEvents ?? []), { ...marker, afterTurnId: thread.turns.at(-1)?.id ?? null }];
+      }
+      this.revision++;
+    }
+    this.setGoal(next);
   }
 
   /** How a draft creates its thread (`draftThread.svelte.ts`); null once live. */
@@ -672,11 +709,11 @@ export class ThreadSession {
     if (method === "thread/goal/updated") {
       // Updates without a goal payload (usage/turn bookkeeping) must not blank
       // the goal; only `thread/goal/cleared` removes it.
-      if (params.goal) this.setGoal(params.goal);
+      if (params.goal) this.recordGoal(params.goal, params.turnId);
       return;
     }
     if (method === "thread/goal/cleared") {
-      this.setGoal(null);
+      this.recordGoal(null);
       return;
     }
     if (method === "thread/tokenUsage/updated") {

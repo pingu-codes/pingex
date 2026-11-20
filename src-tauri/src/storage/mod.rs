@@ -18,6 +18,7 @@ mod account;
 mod branches;
 mod harness;
 pub(crate) use harness::set_harness_permission_mode;
+mod goals;
 mod items;
 mod profile_import;
 pub(crate) mod profiles;
@@ -54,6 +55,7 @@ pub use branches::{
     ThreadBranch,
 };
 pub(crate) use branches::{branch_descendants, branch_group_for_turn};
+pub(crate) use goals::{read_goal_events, record_goal_change, GoalEvent, GoalPlacement};
 pub(crate) use harness::{
     delete_harness_thread, read_harness_threads, record_harness_thread, rename_harness_thread,
     set_harness_thread_archived, set_native_session_id, thread_harness, touch_harness_thread,

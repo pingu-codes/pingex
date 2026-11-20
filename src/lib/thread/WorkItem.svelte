@@ -27,6 +27,7 @@
   import { commands, identity } from "$lib/services/homeRouting";
   import { openSettings } from "$lib/services/settingsNav.svelte";
   import { statusTone } from "$lib/thread/agentStatus";
+  import GoalMarker from "$lib/thread/GoalMarker.svelte";
   import QuestionCard from "$lib/thread/QuestionCard.svelte";
   import ThreadImage from "$lib/thread/ThreadImage.svelte";
   import { functionCallOutputText, reasoningContent, toolOutputImages } from "$lib/thread/turnSegments";
@@ -276,6 +277,8 @@
     <span>Context compacted</span>
     <hr class="flex-1 border-surface-200-800">
   </div>
+{:else if item.type === "goalChanged" && item.change && item.goal}
+  <GoalMarker change={item.change} goal={item.goal} />
 {:else if item.type === "userInputAnswered" && item.unanswered && stranded}
   <QuestionCard
     request={{

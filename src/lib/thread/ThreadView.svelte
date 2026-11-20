@@ -31,7 +31,9 @@
   import FloatingMenu from "$lib/thread/FloatingMenu.svelte";
   import { collectFileChanges } from "$lib/thread/fileChanges";
   import GoalBanner from "$lib/thread/GoalBanner.svelte";
+  import GoalMarker from "$lib/thread/GoalMarker.svelte";
   import { goalCommands } from "$lib/thread/goalCommands";
+  import { setGoalMarkerContext } from "$lib/thread/goalHistory";
   import { cwdBelongsTo } from "$lib/thread/handoff";
   import type { MenuChangesScope } from "$lib/thread/menuChanges";
   import { messageText } from "$lib/thread/messageText";
@@ -565,6 +567,7 @@
     session: () => session,
     restoreText: (text) => composer?.restoreText(text),
   });
+  setGoalMarkerContext({ current: () => session.goal, restore: (goal) => void goals.restore(goal) });
 
   /** The markdown a transcript item contributes to `/copy` and `/export`. */
   function itemMarkdown(item: ThreadItem): string {
@@ -692,6 +695,9 @@
             {#if showSystemPromptInThread && systemPromptParts?.length}
               <SystemPromptSection parts={systemPromptParts} />
             {/if}
+            {#each thread.goalEvents?.filter((event) => event.afterTurnId === null) ?? [] as event (event.id)}
+              <GoalMarker change={event.change} goal={event.goal} />
+            {/each}
             {#each thread.turns as turn, turnIndex (turn.id)}
               {@const parts = splitTurn(turn, thread.harness)}
               {@const collapseDiffs = turnDiffCount(turn) > 1}
@@ -785,6 +791,10 @@
                   {/if}
                 </div>
               {/if}
+              <!-- Goal changes made after this turn, before the next began. -->
+              {#each thread.goalEvents?.filter((event) => event.afterTurnId === turn.id) ?? [] as event (event.id)}
+                <GoalMarker change={event.change} goal={event.goal} />
+              {/each}
             {/each}
 
             {#each threadApprovals as approval (approval.requestId)}
